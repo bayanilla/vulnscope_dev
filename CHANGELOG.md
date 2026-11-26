@@ -6,6 +6,11 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **Investigate: outside addresses open to the left.** The start host's outside addresses (who
+  reached it from outside, where it connects out), and anything pivoted to from them, now open to
+  its left. Everything else opens to its right. In the Radial layout they take the left half.
+- **Investigate: uncheck a pivot.** Pivots are now checkboxes. Unchecking one takes back what it
+  added and whatever was pivoted to from there. Entities that a still-checked pivot also reached stay.
 - **Explorer: search by traffic.** Typing an IP in **Find host, IP, CVE** now also finds every host
   that exchanged traffic with it, outside (N/S) or internal (E/W), and `a.b.c.d/n` searches a range.
   Clicking a result opens the host's card filtered to that address. Opened through VulnScope, the

@@ -42,6 +42,18 @@ The Explorer opens in 3D: each subnet is a platform, hosts are pillars sized by 
 
 Outside addresses appear to the left, connected internal hosts to the right, and the host details in the pane.
 
+### Investigate
+
+<a href="explorer_investigate.jpg"><img src="explorer_investigate.jpg" alt="Investigate view of web02 with outside addresses on the left and services, findings, a CVE and IOC domains on the right" width="720"></a>
+
+An investigation graph grown from web02. Outside addresses and the IPS alert one of them set off are on the left. Its service, findings, the CVE, IOC domains and the source article are on the right. The panel shows the selected finding and its pivots as checkboxes.
+
+### Search by traffic
+
+<a href="explorer_search_traffic.jpg"><img src="explorer_search_traffic.jpg" alt="Host list filtered by the range 198.51.100.0/24, each host showing the outside address it matched" width="720"></a>
+
+Searching `198.51.100.0/24` lists every host that exchanged traffic with that range, with the matching outside address under each name.
+
 ## Upload workflow and reports
 
 <a href="upload_current.jpg"><img src="upload_current.jpg" alt="The upload page: report details, options, then a folder to analyze" width="600"></a>
