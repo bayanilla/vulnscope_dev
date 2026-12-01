@@ -356,6 +356,21 @@ class ExploreTests(unittest.TestCase):
         for needle in ("function trafficMatch", "function ipMatcher", "function showMatch", "CONTACTS + 'search/'"):
             self.assertIn(needle, page)
 
+    def test_vendored_three_js(self):
+        # three.js is bundled by scripts/vendor/build_three.sh: one global THREE holding every class the
+        # 3D views use, nothing loaded at run time, and no eval
+        three = explore._read("vendor/three.min.js")
+        self.assertTrue(three.lstrip().startswith("/**"))
+        self.assertIn("var THREE=", three)
+        self.assertRegex(three, r'REVISION="\d+"|"\d{3}"')
+        self.assertNotIn("eval(", three)
+        self.assertNotIn("new Function", three)
+        used = set()
+        for name in ("explorer3d.js", "timeline3d.js"):
+            used |= set(re.findall(r"THREE\.([A-Za-z0-9_]+)", explore._read(name)))
+        entry = open(os.path.join(os.path.dirname(explore.STATIC), "..", "scripts", "vendor", "three-entry.js")).read()
+        self.assertEqual(sorted(n for n in used if n not in re.findall(r"\b([A-Z][A-Za-z0-9]+)\b", entry)), [])
+
     def test_html_includes_investigate_view(self):
         # the investigation graph is drawn on a plain canvas from the data already in the page: no graph
         # library, and nothing it draws is fetched from the network

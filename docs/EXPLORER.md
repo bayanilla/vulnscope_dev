@@ -8,7 +8,7 @@ the file directly.
 
 The view switcher offers:
 
-- **3D** (the default where WebGL works). Each subnet is a platform and each host a pillar whose
+- **3D** (the default where WebGL 2 works). Each subnet is a platform and each host a pillar whose
   height is its risk score. Risky paths and the most significant outside addresses, on an arc
   overhead, are drawn. Drag to rotate, right-drag or Shift-drag to pan, middle-drag to move the
   picture up or down, scroll to zoom.

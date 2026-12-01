@@ -152,6 +152,20 @@ follows one lead outward entity by entity. Click a host to see who it talked to 
 
 ![Explorer overview of the synthetic 250-host example run in 3D, with the host list grouped by subnet](screenshots/explorer_current_overview.jpg)
 
+- **Find host, IP, CVE** also searches traffic. Type an IP and it finds every host that exchanged
+  traffic with it, outside (north/south) or inside (east/west). A partial address (`198.51.100.`) or a
+  range (`198.51.100.0/24`) works too, and clicking a result opens that host's card filtered to the
+  address. Opened through VulnScope, the search covers every host's full lists, not only the top 200
+  kept in the page.
+- **Investigate** (N, or **Investigate from here** on a host) builds an investigation graph from one
+  lead: hosts, outside addresses, services, findings, CVEs, IPS alerts, IOC domains and source
+  articles, joined by labelled arrows. Each entity offers pivots, such as who reached this host or
+  which hosts share this CVE. Pivots are checkboxes, so unchecking one takes back what it added.
+  The start host's outside addresses open to its left and everything else to its right. Tree, Radial
+  and Organic layouts are available, and nothing is looked up online.
+
+![Investigate view of web02: outside addresses and an IPS alert on the left; services, findings, a CVE and IOC domains on the right](screenshots/explorer_investigate.jpg)
+
 For a guided walk-through, analyze the Gootloader sample and follow `hr-ws-07` in the Timeline.
 [Methods](METHODS.md) explains every score and estimate.
 
