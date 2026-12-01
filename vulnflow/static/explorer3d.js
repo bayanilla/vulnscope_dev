@@ -7,12 +7,15 @@
 (function () {
 'use strict';
 const THREE = window.THREE;
+// The colours below are written as plain sRGB values for a canvas, as three.js r149 drew them: keep
+// three.js (r152 and later) from converting them, here and on the renderer's output below.
+if (THREE && THREE.ColorManagement) THREE.ColorManagement.enabled = false;
 
 function supported() {
   if (!THREE) return false;
   try {
     const c = document.createElement('canvas');
-    return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+    return !!(window.WebGL2RenderingContext && c.getContext('webgl2'));   // three.js r163+ needs WebGL 2
   } catch (_) { return false; }
 }
 
@@ -356,8 +359,7 @@ function floorGrid(scene) {
         float l = line(vW, uCell) * 0.55 + line(vW, uCell * 5.0) * 0.6;
         float pulse = 0.5 + 0.5 * sin(d * 18.0 - uTime * 0.8);
         float a = l * fade * (0.05 + 0.04 * pulse);
-        if (a < 0.002) discard; gl_FragColor = vec4(uCol, a); }`,
-    extensions: {derivatives: true}});
+        if (a < 0.002) discard; gl_FragColor = vec4(uCol, a); }`});
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
   m.frustumCulled = false; m.renderOrder = -5;
   scene.add(m);
@@ -367,6 +369,7 @@ function floorGrid(scene) {
 // ---------------------------------------------------------------- renderer
 function create(canvas, opts) {
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: false, powerPreference: 'high-performance'});
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // no sRGB conversion: colours as written
   renderer.setClearColor(new THREE.Color(opts.bgOut), 1);
   renderer.sortObjects = true;
   const gl = renderer.getContext();

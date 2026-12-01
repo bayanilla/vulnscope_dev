@@ -6,7 +6,8 @@ vfWhenReady(function (D) {   // starts once vf_data.js has unpacked the data
 'use strict';
 const T = D.timeline, root = document.getElementById('timeline-view'), openBtn = document.getElementById('btn-timeline');
 if (!root || !openBtn) return;
-const supported = (() => { try { const c = document.createElement('canvas'); return !!(window.THREE && (c.getContext('webgl2') || c.getContext('webgl'))); } catch (_) { return false; } })();
+const supported = (() => { try { const c = document.createElement('canvas'); return !!(window.THREE && window.WebGL2RenderingContext && c.getContext('webgl2')); } catch (_) { return false; } })();   // three.js r163+ needs WebGL 2
+if (window.THREE && THREE.ColorManagement) THREE.ColorManagement.enabled = false;   // colours as written, like r149
 if (!T || !T.flows || !T.flows.length || !supported) { openBtn.hidden = true; return; }
 openBtn.hidden = false;
 const apTimeline = document.querySelector('#attack-paths .ap-seg [data-view="timeline"]');   // the switcher inside Attack paths
@@ -183,6 +184,7 @@ function showSpan(h0, h1, firstAlert) {
 }
 function build() {
   renderer = new THREE.WebGLRenderer({canvas: $('tl-canvas'), antialias: true, alpha: true});
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // no sRGB conversion: colours as written
   renderer.setClearColor(0x000000, 0);
   scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(45, 1, 1, 10000);
   const L = laneLayout(); lanes = L.list;

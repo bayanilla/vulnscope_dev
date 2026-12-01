@@ -6,6 +6,10 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **three.js r187.** The 3D view and Timeline now use three.js r187 (was r149, from January 2023),
+  bundled with only the classes they use (554 KB, was 608 KB) by `scripts/vendor/build_three.sh`.
+  Colours look the same as before. 3D and the Timeline now need WebGL 2, which every current browser
+  has. Without it the Explorer opens in Flat, as it already did without WebGL.
 - **Investigate: outside addresses open to the left.** The start host's outside addresses (who
   reached it from outside, where it connects out), and anything pivoted to from them, now open to
   its left. Everything else opens to its right. In the Radial layout they take the left half.
