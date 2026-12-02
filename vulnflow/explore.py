@@ -36,7 +36,20 @@ MAX_CONNECTION_EXAMPLES, MAX_OT_EVENTS_PER_HOST = 6, 40
 # lists first, so they stay exact. When a list is cut, only its first MAX_LIST_EXAMPLES rows keep their
 # connection examples. The full lists go to normalized/explorer_contacts.parquet (with the flow copies),
 # which the upload server hands to the page, one host at a time, when the report is opened through it.
-MAX_LIST, MAX_LIST_EXAMPLES, MAX_LIST_ALERTS = 200, 20, 1000
+# MAX_LIST is VULNSCOPE_EXPLORER_LIST_CAP (default 2,000, at least MAX_LIST_EXAMPLES), read for each report.
+# A higher cap costs analysis memory and file size, not page-open time: a host's lists are unpacked when
+# it is opened.
+MAX_LIST, MAX_LIST_EXAMPLES, MAX_LIST_ALERTS = 2000, 20, 1000
+DEFAULT_LIST_CAP = MAX_LIST
+
+
+def list_cap() -> int:
+    raw = os.environ.get("VULNSCOPE_EXPLORER_LIST_CAP", "").strip()
+    try:
+        return max(MAX_LIST_EXAMPLES, int(raw)) if raw else DEFAULT_LIST_CAP
+    except ValueError:
+        return DEFAULT_LIST_CAP
+
 # Timeline view: individual flows drawn at their timestamps. Large runs keep flagged flows (to/from an
 # alert or IOC address, then blocked) up to half the cap, sampled over the whole run, and fill the rest
 # with a fixed random sample (see _timeline).
@@ -164,10 +177,13 @@ def _cut(rows: list, cap: int | None, keep=lambda r: False) -> list:
     return rows[:cap] + [r for r in rows[cap:] if keep(r)]
 
 
-def build(res: dict, ds, cfg: Config | None = None, cap: int | None = MAX_LIST,
+def build(res: dict, ds, cfg: Config | None = None, cap: int | None | str = "setting",
           contacts_path: str | None = None) -> dict:
-    """The Explorer data for a run. ``cap``: rows kept in each host's lists (None keeps every row).
-    ``contacts_path``: also write every host's full lists there (Parquet), for the upload server."""
+    """The Explorer data for a run. ``cap``: rows kept in each host's lists (None keeps every row; left
+    out, VULNSCOPE_EXPLORER_LIST_CAP or 2,000). ``contacts_path``: also write every host's full lists
+    there (Parquet), for the upload server."""
+    if cap == "setting":
+        cap = list_cap()
     cfg = cfg or Config(internal_nets=res["config"]["internal_nets"])
     net = _Net(cfg.internal_nets)
     telemetry_only = not res["summary"].get("vulnerability_data_available", True)

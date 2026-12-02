@@ -13,6 +13,9 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
   offline file, the same size, and pages from earlier versions open as before. Search by address,
   Attack paths and Investigate read every host once in the background after the map is drawn; in a
   very large report they are ready a few seconds later.
+- **Longer host lists.** A host's card now keeps its top 2,000 outside addresses and internal peers
+  (was 200). `VULNSCOPE_EXPLORER_LIST_CAP` sets the number: on a 1 GB test set 2,000 made a 132 MB
+  file and an analysis that peaked at 13.8 GB, against 39 MB and 8.6 GB at 200.
 - **The Explorer stops repainting when nothing can change:** behind Attack paths, Timeline or
   Investigate, and with Motion off until the next input.
 - **three.js r187.** The 3D view and Timeline now use three.js r187 (was r149, from January 2023),

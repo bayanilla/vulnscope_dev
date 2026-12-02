@@ -155,7 +155,7 @@ follows one lead outward entity by entity. Click a host to see who it talked to 
 - **Find host, IP, CVE** also searches traffic. Type an IP and it finds every host that exchanged
   traffic with it, outside (north/south) or inside (east/west). A partial address (`198.51.100.`) or a
   range (`198.51.100.0/24`) works too, and clicking a result opens that host's card filtered to the
-  address. Opened through VulnScope, the search covers every host's full lists, not only the top 200
+  address. Opened through VulnScope, the search covers every host's full lists, not only the top 2,000
   kept in the page.
 - **Investigate** (N, or **Investigate from here** on a host) builds an investigation graph from one
   lead: hosts, outside addresses, services, findings, CVEs, IPS alerts, IOC domains and source

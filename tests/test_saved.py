@@ -22,6 +22,8 @@ class SavedRunTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp()
+        cls.cap = os.environ.get("VULNSCOPE_EXPLORER_LIST_CAP")
+        os.environ["VULNSCOPE_EXPLORER_LIST_CAP"] = "200"     # the sample's busiest hosts then have cut lists
         cls.out = os.path.join(cls.tmp, "first_run")
         run(generate(os.path.join(cls.tmp, "in")), cls.out)
         with open(os.path.join(cls.out, "results.json"), "rb") as fh:
@@ -36,6 +38,10 @@ class SavedRunTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.srv.shutdown()
         cls.srv.server_close()
+        if cls.cap is None:
+            os.environ.pop("VULNSCOPE_EXPLORER_LIST_CAP", None)
+        else:
+            os.environ["VULNSCOPE_EXPLORER_LIST_CAP"] = cls.cap
         shutil.rmtree(cls.tmp, True)
 
     def request(self, method, path, body=None, headers=None):
@@ -143,7 +149,7 @@ class SavedRunTests(unittest.TestCase):
         full = json.loads(body)
         self.assertEqual(len(full["attackers"]), cut["attackers_total"])
         self.assertEqual(len(full["peers"]), cut["peers_total"])
-        n = explore.MAX_LIST
+        n = explore.list_cap()
         self.assertEqual([a["ip"] for a in full["attackers"][:n]], [a["ip"] for a in cut["attackers"][:n]])
         self.assertEqual(full["attackers"][:explore.MAX_LIST_EXAMPLES], cut["attackers"][:explore.MAX_LIST_EXAMPLES])
         self.assertTrue(any(a["connection_examples"] for a in full["attackers"][n:]))

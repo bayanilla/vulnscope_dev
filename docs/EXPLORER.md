@@ -47,14 +47,17 @@ one from its start (`198.51.100.`), and `198.51.100.0/24` matches a range. Hosts
 the address in cyan under their name (for example `↔ N/S 198.51.100.65 +152`, meaning 152 more matches).
 Clicking one opens its card with the list already filtered to that address.
 
-On busy hosts the page keeps only the top 200 outside addresses and peers per host. Opened through
+On busy hosts the page keeps only the top 2,000 outside addresses and peers per host
+(`VULNSCOPE_EXPLORER_LIST_CAP`). Opened through
 VulnScope (a run, or **Open report**), the search also asks VulnScope to search every host's full lists,
 so an address in the part left out is still found. Opened straight from disk, the list says when the
 search may have missed hosts because of that cut.
 
 ## Large runs
 
-On busy networks each host keeps its top 200 outside addresses and internal peers in the page;
+On busy networks each host keeps its top 2,000 outside addresses and internal peers in the page
+(`VULNSCOPE_EXPLORER_LIST_CAP`; a lower number, such as 200, makes a smaller file and an analysis that
+needs less memory). A host's lists are unpacked when the host is opened, not when the page opens;
 counts use the full lists, and the upload page loads a host's full lists when you click it. Very
 large reports may need Firefox or Safari; see [Configured limits](LIMITS.md).
 
