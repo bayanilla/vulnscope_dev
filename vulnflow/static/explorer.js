@@ -83,6 +83,25 @@ const state = {mode: 'overview', focus: null, hover: null, labels: true, motion:
 const nodes = new Map();          // id -> render node
 let edges = [];                   // focus-mode edges
 let t0 = performance.now();
+// The page draws only while something on it can change. With Motion on it draws every frame (the slow turn,
+// traffic, twinkling); with Motion off it stops a few frames after the last change and waits for the next
+// click, key, pointer move, resize or view change (wake). It never draws while Attack paths, Timeline or
+// Investigate covers the whole page, and picks up again when that view closes.
+let running = false, busy = 0;
+const COVERS = ['attack-paths', 'timeline-view', 'investigate-view'].map($).filter(Boolean);
+const covered = () => COVERS.some(el => !el.hidden);
+function wake() {
+  busy = Math.max(busy, 3);
+  if (!running && !covered()) { running = true; t0 = performance.now(); requestAnimationFrame(frame); }
+}
+function next(now) {
+  if (!state.motion) { busy--; for (const n of nodes.values()) if (n.born > now) { busy = Math.max(busy, 1); break; } }
+  if (covered() || (!state.motion && busy <= 0)) { running = false; return; }
+  requestAnimationFrame(frame);
+}
+['pointermove', 'pointerdown', 'pointerup', 'pointerout', 'wheel', 'keydown', 'keyup', 'click', 'input', 'change',
+ 'focusin', 'focusout', 'resize', 'hashchange'].forEach(t => addEventListener(t, wake, {capture: true, passive: true}));
+COVERS.forEach(el => new MutationObserver(wake).observe(el, {attributes: true, attributeFilter: ['hidden']}));
 // 3D camera. Overview: the user's own orbit (oyaw around the plane, opitch from straight above);
 // host focus: small offsets (fyaw, fpitch) from a front-on view, reset on each new host.
 // The overview opens on the low view, slowly turning to the left (view.spin). The turn stops as soon as
@@ -362,6 +381,7 @@ function peerNode(ip) {
   return nodes.get(ip) || node({id: ip, name: '', scanned: false, sev: '', subnet: '', pri: '', score: 0, ev: '', os: ''});
 }
 function focus(id, push = true) {
+  wake();
   const F = D.focus[id];
   if (!F) return;
   loadFullLists(id);
@@ -447,6 +467,7 @@ function mkEdge(a, b, color, weight, dashed, kind, info, bend, small) {
     parts: Array.from({length: count}, () => Math.random()), speed: 0.12 + Math.random() * 0.1};
 }
 function overview() {
+  wake();
   state.mode = 'overview'; state.focus = null; state.history = [];
   document.body.classList.remove('focused'); placeViewctl();
   history.replaceState(null, '', '#');
@@ -500,7 +521,7 @@ function bezier(a, b, bend) {
 }
 const qpt = (p, t) => { const u = 1 - t; return [u * u * p[0] + 2 * u * t * p[2] + t * t * p[4], u * u * p[1] + 2 * u * t * p[3] + t * t * p[5]]; };
 function frame(now) {
-  const dt = Math.min(0.05, (now - t0) / 1000); t0 = now;
+  const dt = Math.max(0, Math.min(0.05, (now - t0) / 1000)); t0 = now;
   const k = state.motion ? 1 - Math.pow(0.0015, dt) : 1;
   cam.x += (cam.tx - cam.x) * k; cam.y += (cam.ty - cam.y) * k; cam.z += (cam.tz - cam.z) * k;
   if (state.mode === 'focus' || !R3) { cam.tsx = 0; cam.tsy = 0; }
@@ -512,7 +533,7 @@ function frame(now) {
     n.a += ((ready ? n.ta : 0) - n.a) * Math.min(1, k * 1.4);
   });
   ctx.clearRect(0, 0, W, H);
-  if (R3) { draw3d(now, dt, k); requestAnimationFrame(frame); return; }
+  if (R3) { draw3d(now, dt, k); next(now); return; }
   // backdrop: deep gradient + parallax stars
   const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.75);
   g.addColorStop(0, BG_IN); g.addColorStop(1, BG_OUT);
@@ -608,7 +629,7 @@ function frame(now) {
   // network and report names last, over hosts and their labels
   if (!focusing && state.labels && islands.length) mapLabels(toS, 'flat', 24, 20);
   if (focusing) sideTitles();
-  requestAnimationFrame(frame);
+  next(now);
 }
 // Names of the outside addresses on the 3D arc, busiest address first: left of the address, else right of
 // it, then over or under it, a row further out each time, wherever it covers neither the arc's title, a
@@ -890,6 +911,7 @@ function markView() {
   const sp = $('vc-spin'); if (sp) sp.setAttribute('aria-pressed', String(view.spin && state.motion));
 }
 function set3d(on, remember) {
+  wake();
   on = !!on && can3d;
   if (on && !R3inst) {
     try { R3inst = window.VF3D.create(cv3, {bgIn: BG_IN, bgOut: BG_OUT, calm: CALM, light: LIGHT, onLost: () => set3d(false, false)}); R3inst.setSize(W, H, DPR); }
@@ -1690,6 +1712,7 @@ function loadFullLists(id) {
 }
 // redraw the focused host with its full lists, keeping what the analyst set in the panel
 function refreshFocus(id) {
+  wake();
   const keep = JSON.parse(JSON.stringify(panelLists)), top = $('panel').scrollTop;
   focus(id, 'resize');
   for (const k of ['atk', 'peer']) {
@@ -1978,5 +2001,5 @@ const stats = () => Object.assign({hosts: D.nodes.length, mode: state.mode, is3d
 // focused(): the host open in the network view, if any (the Investigate view starts from it)
 window.VFExplorer = {focus: id => focus(id), overview: () => overview(), set3d: on => set3d(on, true), is3d: () => !!R3, can3d, markSeg, stats,
   focused: () => state.mode === 'focus' ? state.focus : null};
-requestAnimationFrame(frame);
+wake();
 });
