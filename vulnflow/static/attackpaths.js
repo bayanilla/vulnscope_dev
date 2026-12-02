@@ -21,16 +21,16 @@ const BRAND_SMALL = !!(BRAND_IMG && BRAND_IMG.classList.contains('logo-small'));
 // ---------------------------------------------------------------- data from the Explorer blob
 // A host whose list was cut in the page (F.capped, D.inports) brings the figures from its full lists.
 const H = {}, IOC = {}, inports = {};
-if (!D.inports) for (const F of Object.values(D.focus || {})) for (const p of F.peers || []) {
-  const c = inports[p.ip] = inports[p.ip] || {};
-  for (const port of p.ports_out || []) c[port] = (c[port] || 0) + 1;
-}
 // Each host's lists are read once, one host at a time (vfHost.scan unpacks them and keeps none), and only what
 // the paths need is kept: its alerts, the peers and second hops likely enough to carry a path, and the five
 // peers its card names. In a big report this takes a moment, and the view is offered once it is done.
 const NODE = new Map((D.nodes || []).map(n => [n.id, n]));
 const slimPeer = p => ({ip: p.ip, p: p.p, why: p.why, ports_out: p.ports_out});
 const visit = (id, F) => {
+  if (!D.inports) for (const p of F.peers || []) {        // ports others use on each host, counted from every host's peers
+    const c = inports[p.ip] = inports[p.ip] || {};
+    for (const port of p.ports_out || []) c[port] = (c[port] || 0) + 1;
+  }
   const n = NODE.get(id); if (!n) return;
   const att = F.attackers || [], cap = F.capped, kinds = {};
   if (cap) Object.assign(kinds, cap.kinds); else for (const a of att) kinds[a.kind] = (kinds[a.kind] || 0) + 1;
@@ -39,7 +39,7 @@ const visit = (id, F) => {
     os: n.os, ext: n.ext || 0, ev: n.ev, kinds,
     alerts: att.filter(a => a.kind === 'alert').map(a => ({ip: a.ip, first: a.first, sig: (a.signatures || [''])[0], blocked: (a.alerts_blocked || 0) > 0, out: a.out_ports || []})),
     vports: cap ? cap.vports : [...new Set(att.filter(a => a.kind === 'vuln').flatMap(a => a.vuln_ports || []))].sort((a, b) => a - b),
-    inports: D.inports ? D.inports[n.id] || [] : Object.entries(inports[n.id] || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => +e[0]),
+    inports: D.inports ? D.inports[n.id] || [] : null,      // without D.inports: set in main(), once every host's peers are counted
     times: cap ? null : att.filter(a => a.first).map(a => [a.kind[0], a.first]), bars: cap ? cap.times : null,
     find: (F.findings || []).slice(0, 4), nfind: (F.findings || []).length,
     peers: (F.peers || []).filter((p, i) => i < 5 || p.p >= .1).map(slimPeer),
@@ -50,7 +50,8 @@ const noCard = () => { for (const n of D.nodes || []) if (!H[n.id]) visit(n.id, 
 if (window.vfHost) vfHost.scan(visit, () => { noCard(); main(); });
 else { for (const [id, F] of Object.entries(D.focus || {})) visit(id, F); noCard(); main(); }
 function main() {
-{ const inOrder = {}; for (const n of D.nodes || []) inOrder[n.id] = H[n.id]; for (const k of Object.keys(H)) delete H[k]; Object.assign(H, inOrder); }
+{ const inOrder = {}; for (const n of D.nodes || []) inOrder[n.id] = H[n.id]; for (const k of Object.keys(H)) delete H[k]; Object.assign(H, inOrder);
+  if (!D.inports) for (const id of Object.keys(H)) H[id].inports = Object.entries(inports[id] || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => +e[0]); }
 for (const m of D.ioc_matches || []) {
   const url = (m.articles || [])[0] || '', slug = url.replace(/\/+$/, '').split('/').pop();   // an IOC may have no article
   for (const ip of m.hosts || []) (IOC[ip] = IOC[ip] || []).push({v: m.value, t: m.type, src: (m.sources || [''])[0], slug});
