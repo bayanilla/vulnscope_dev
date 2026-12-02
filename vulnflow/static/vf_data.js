@@ -61,7 +61,7 @@ async function gunzipText(b64) {
   (async () => {
     for (let i = 0; i < b64.length; i += STEP) {
       await writer.ready;
-      await new Promise(r => setTimeout(r));   // let the page draw between pieces
+      if (i) await new Promise(r => setTimeout(r));   // let the page draw between pieces
       writer.write(base64Bytes(b64.slice(i, i + STEP))).catch(() => {});
     }
     await writer.close();
@@ -89,6 +89,73 @@ function browserLimit(bytes) {
        `Its Explorer data unpacks to about ${Math.round(bytes / 1024 / 1024)} MB, more than this browser can hold ` +
        '(Chrome and Edge stop near 512 MB). Try Firefox or Safari, or analyze a shorter time window or fewer sensors.');
 }
+
+// ---------------------------------------------------------------- a host's long lists, unpacked when wanted
+// Each host's long lists (outside addresses, internal peers, second hops, OT events) sit packed on their
+// own in a <script class="vf-host"> and are not part of the data above, so a big report opens for the price
+// of its map. Until a host's lists are unpacked, its card in data.focus holds its short fields and
+// "~": [outside addresses, internal peers] in the lists. Pages from older versions carry every list in the
+// data itself; for them all of this answers at once.
+//   vfHost.load(ip)         -> Promise of the host's card with its lists put in (kept from then on)
+//   vfHost.lazy(ip)         -> are this host's lists still packed?
+//   vfHost.counts(card)     -> [outside addresses, internal peers] in its lists, packed or not
+//   vfHost.scan(visit, done)   visit(ip, card with lists) for every host, in order, then done(); nothing is
+//                              kept, so a view can index every host's lists without holding them all. With
+//                              no packed lists it runs at once, before scan returns.
+const packed = new Map(), loading = new Map();
+const isLazy = F => !!(F && F['~']);
+async function piece(ip) {
+  const el = packed.get(ip);
+  if (!el) throw new Error('no lists for ' + ip);
+  return JSON.parse(await gunzipText(el.textContent.trim()));
+}
+function loadHost(ip) {
+  const F = data.focus && data.focus[ip];
+  if (!isLazy(F)) return Promise.resolve(F);
+  if (!loading.has(ip)) loading.set(ip, piece(ip).then(p => {
+    if (isLazy(F)) { delete F['~']; Object.assign(F, p); }
+    const el = packed.get(ip); if (el) { el.textContent = ''; packed.delete(ip); }    // the packed copy is no longer needed
+    loading.delete(ip);
+    return F;
+  }, e => { loading.delete(ip); damaged(); throw e; }));
+  return loading.get(ip);
+}
+async function peek(ip) {
+  const F = data.focus[ip];
+  if (!isLazy(F)) return F;
+  const p = await piece(ip);
+  if (!isLazy(F)) return F;                     // opened meanwhile
+  const full = Object.assign({}, F, p); delete full['~'];
+  return full;
+}
+const SCAN_AT_ONCE = 4;                         // hosts unpacked side by side
+const SCAN_AFTER_MS = 400;                      // the map is drawn first; the views that wait for a scan share one pass
+let waiting = null;                             // views that asked for a scan before it started share one pass
+async function pass(subs) {
+  const hosts = Object.keys(data.focus);
+  for (let i = 0; i < hosts.length; i += SCAN_AT_ONCE) {
+    const part = hosts.slice(i, i + SCAN_AT_ONCE), cards = await Promise.all(part.map(peek));
+    part.forEach((ip, j) => subs.forEach(s => start(() => s.visit(ip, cards[j]))));
+    if (i % 64 === 0) await new Promise(r => setTimeout(r));   // let the page draw and answer input
+  }
+  subs.forEach(s => { if (s.done) start(s.done); });
+  document.documentElement.dataset.vfHosts = 'read';      // every host's lists have been read once (for tests)
+}
+function scan(visit, done) {
+  const focus = data.focus || {}, hosts = Object.keys(focus);
+  if (!hosts.some(ip => isLazy(focus[ip]))) { hosts.forEach(ip => visit(ip, focus[ip])); if (done) done(); document.documentElement.dataset.vfHosts = 'read'; return; }
+  if (!waiting) {
+    const subs = waiting = [];
+    setTimeout(() => { waiting = null; pass(subs).catch(damaged); }, SCAN_AFTER_MS);
+  }
+  waiting.push({visit, done});
+}
+const damaged = () => fail('This Explorer file is damaged.',
+  'A host\'s details could not be unpacked. Open the report again from VulnScope, or re-run Analyze.');
+// wait(text): the "working" note with this text, until the function it returns is called
+const wait = text => { note(text); return () => { const el = document.getElementById('vf-loading'); if (el && !window.VF_ERROR) el.hidden = true; }; };
+window.vfHost = {load: loadHost, scan, wait, lazy: ip => isLazy((data.focus || {})[ip]),
+  counts: F => F['~'] || [(F.attackers || []).length, (F.peers || []).length]};
 
 async function load() {
   const el = document.getElementById('vf-data');
@@ -119,6 +186,7 @@ async function load() {
     if (e instanceof RangeError) { browserLimit(text.length); return; }   // out of memory, not damage
     throw new Error('damaged');
   }
+  document.querySelectorAll('script.vf-host').forEach(h => packed.set(h.dataset.host, h));
   window.VF_DATA = data;
   document.documentElement.dataset.vf = 'ready';
   const el2 = document.getElementById('vf-loading');

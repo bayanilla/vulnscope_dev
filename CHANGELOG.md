@@ -6,6 +6,15 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **Big reports open faster and in far less memory.** A host's long lists (outside addresses,
+  internal peers, second hops) are now packed per host inside `explorer.html` and unpacked when
+  the host is opened, not all at once when the page opens. On a 1 GB test set with 2,000 hosts the
+  map is drawn in 1.6 s (was 4.4 s) and the page peaks at 190 MB (was 834 MB). It is still one
+  offline file, the same size, and pages from earlier versions open as before. Search by address,
+  Attack paths and Investigate read every host once in the background after the map is drawn; in a
+  very large report they are ready a few seconds later.
+- **The Explorer stops repainting when nothing can change:** behind Attack paths, Timeline or
+  Investigate, and with Motion off until the next input.
 - **three.js r187.** The 3D view and Timeline now use three.js r187 (was r149, from January 2023),
   bundled with only the classes they use (554 KB, was 608 KB) by `scripts/vendor/build_three.sh`.
   Colours look the same as before. 3D and the Timeline now need WebGL 2, which every current browser

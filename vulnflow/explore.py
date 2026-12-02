@@ -873,6 +873,37 @@ def _json_parts(data: dict):
     yield "}"
 
 
+# A host's long lists are not in the first block of data: each host's lists are packed on their own, in
+# one <script class="vf-host"> after it, and the page unpacks a host's piece when its card is opened
+# (vf_data.js, vfHost). Opening a big report then costs what the map costs, not what every card costs.
+# In the first block the host keeps its short fields and "~": [outside addresses, internal peers] in its
+# lists, so the page can tell a host whose lists are still packed and how long they are.
+LAZY_KEYS = ("attackers", "peers", "hop2", "ot_events")
+HOST_TAG = '<script class="vf-host" type="application/octet-stream" data-host="%s">'
+_HOST = re.compile(r'<script class="vf-host" type="application/octet-stream" data-host="([^"]*)">([^<]*)</script>')
+
+
+def _gzip_b64(text: str) -> str:
+    comp = zlib.compressobj(6, zlib.DEFLATED, 31)       # gzip framing, no timestamp
+    return base64.b64encode(comp.compress(text.encode()) + comp.flush()).decode("ascii")
+
+
+def _split(data: dict) -> tuple[dict, dict]:
+    """``data`` with every host's long lists taken out, and those lists per host."""
+    focus = data.get("focus")
+    if not isinstance(focus, dict):
+        return data, {}
+    slim, pieces = {}, {}
+    for ip, f in focus.items():
+        if not isinstance(f, dict) or "~" in f or not any(k in f for k in LAZY_KEYS):
+            slim[ip] = f
+            continue
+        slim[ip] = {k: v for k, v in f.items() if k not in LAZY_KEYS}
+        slim[ip]["~"] = [len(f.get("attackers") or ()), len(f.get("peers") or ())]
+        pieces[ip] = {k: f[k] for k in f if k in LAZY_KEYS}
+    return {**data, "focus": slim}, pieces
+
+
 def write_data(fh, data: dict) -> None:
     """The Explorer data as gzip in base64, written to ``fh`` piece by piece. The page unpacks it
     itself with the browser's built-in gzip decoder (vf_data.js), so it still opens offline and
@@ -899,24 +930,55 @@ def write_data(fh, data: dict) -> None:
     fh.write(base64.b64encode(pending).decode("ascii"))
 
 
+def write_hosts(fh, pieces: dict) -> None:
+    """Each host's long lists (see LAZY_KEYS) as its own gzip-in-base64 block, one host at a time."""
+    from html import escape
+    for ip, piece in pieces.items():
+        fh.write(HOST_TAG % escape(str(ip), quote=True))
+        fh.write(_gzip_b64(json.dumps(piece, separators=(",", ":"), default=str)))
+        fh.write("</script>")
+
+
+def _gunzip(b64: str, limit: int) -> str:
+    raw = base64.b64decode(b64.strip(), validate=True)
+    d = zlib.decompressobj(31)
+    text = d.decompress(raw, limit)
+    if d.unconsumed_tail or limit <= 0:
+        raise ValueError("the Explorer data is larger than VulnScope reads back "
+                         f"({MAX_DATA // 1024 ** 3} GB unpacked)")
+    return text
+
+
 def read_data(page: str):
     """The Explorer data inside a page this module wrote (gzip in base64, or plain JSON in pages
-    written before that). Raises ValueError when there is none or it can't be read."""
+    written before that), with every host's lists put back in its card. Raises ValueError when there
+    is none or it can't be read."""
+    from html import unescape
     m = _DATA.search(page)
     if not m:
         raise LookupError("no Explorer data in the page")
     if not m.group(2):
         return json.loads(m.group(3))
     try:
-        raw = base64.b64decode(m.group(3).strip(), validate=True)
-        d = zlib.decompressobj(31)
-        text = d.decompress(raw, MAX_DATA)
-        if d.unconsumed_tail:
-            raise ValueError("the Explorer data is larger than VulnScope reads back "
-                             f"({MAX_DATA // 1024 ** 3} GB unpacked)")
+        text = _gunzip(m.group(3), MAX_DATA)
+        data = json.loads(text)
+        focus = data.get("focus") if isinstance(data, dict) else None
+        left = MAX_DATA - len(text)
+        if isinstance(focus, dict):
+            for h in _HOST.finditer(page, m.end()):
+                card = focus.get(unescape(h.group(1)))
+                if not isinstance(card, dict) or "~" not in card:
+                    continue
+                part = _gunzip(h.group(2), left)
+                left -= len(part)
+                piece = json.loads(part)
+                del card["~"]
+                card.update({k: piece[k] for k in LAZY_KEYS if k in piece})
+            if any(isinstance(c, dict) and "~" in c for c in focus.values()):
+                raise ValueError("a host's lists are missing from the page")
     except (ValueError, zlib.error) as exc:
         raise ValueError(f"the Explorer data is damaged ({exc})") from None
-    return json.loads(text)
+    return data
 
 
 def html(data: dict, ioc_drawer: list | None = None) -> str:
@@ -946,9 +1008,12 @@ def write_html(fh, data: dict, ioc_drawer: list | None = None) -> None:
              "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
              f"<title>{escape(name) + ' · ' if name else ''}{EXPLORER_NAME} · {escape(brand.name)}</title><meta name=\"application-name\" content=\"{escape(brand.name)}\"><link rel=\"icon\" href=\"{icon_data_uri()}\"><style>" + _read("analyst_chat.css") + _read("explorer.css") + _read("attackpaths.css") + _read("timeline3d.css") + _read("investigate.css") + explorer_background_css() + ioc_archive.CSS + "</style></head><body>"
              + _read("explorer.html").replace("<!--BRAND-->", brand_markup, 1).replace("<!--REPORT-->", report_markup, 1))
+    core, pieces = _split(data)
     fh.write(DATA_TAG)
-    write_data(fh, data)
-    fh.write("</script>"
+    write_data(fh, core)
+    fh.write("</script>")
+    write_hosts(fh, pieces)
+    fh.write(""
              # vf_data.js unpacks the data with the browser's own gzip decoder and starts the views once it
              # is there; Three.js (MIT, vendored so the page works offline) draws the 3D views, and the
              # Explorer falls back to its 2D canvas when WebGL is unavailable

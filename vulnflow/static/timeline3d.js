@@ -363,7 +363,7 @@ let isOpen = false;
 function open() {
   if (window.VFPaths) window.VFPaths.close();
   if (window.VFInvestigate) window.VFInvestigate.close();
-  isOpen = true; root.hidden = false; openBtn.setAttribute('aria-expanded', 'true');
+  isOpen = true; root.hidden = false; openBtn.setAttribute('aria-expanded', 'true'); syncViewButtons();
   if (!built) { build(); setupSide(); setPreset('angled'); setSpin(true); }
   resize(); last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); openAbout();
   if (!/[?&#]timeline\b/.test(location.hash)) history.replaceState(null, '', '#timeline');
@@ -380,7 +380,10 @@ function openHost(ip) { close(); if (window.VFExplorer) window.VFExplorer.focus(
 openBtn.onclick = () => { if (!isOpen) open(); };
 root.querySelectorAll('.seg [data-view]').forEach(b => { b.onclick = () => showView(b.dataset.view);
   if (b.dataset.view === '3d' && !(window.VFExplorer && window.VFExplorer.can3d)) b.hidden = true;
-  if (b.dataset.view === 'paths' && document.getElementById('btn-paths').hidden) b.hidden = true; });
+});
+// Attack paths is offered once it has read every host's lists (attackpaths.js), which can be after this view started
+function syncViewButtons() { root.querySelector('.seg [data-view="paths"]').hidden = document.getElementById('btn-paths').hidden; }
+syncViewButtons(); document.addEventListener('vf-views', syncViewButtons);
 // while open, keys belong to this view so the network view underneath does not react
 addEventListener('keydown', e => {
   const typing = e.target.tagName === 'INPUT' && e.target.type !== 'range' || e.target.tagName === 'TEXTAREA' || (e.target.closest && e.target.closest('#analyst-chat'));

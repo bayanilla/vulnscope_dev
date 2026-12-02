@@ -61,14 +61,29 @@ const iocByValue = new Map(IOCS.map(m => [m.value, m]));
 const iocEnt = m => (m.type === 'domain' ? 'domain:' : m.type === 'cve' ? 'cve:' : entOf(m.value).split(':')[0] + ':') + m.value;
 const ipHosts = new Map(), cveHosts = new Map(), findHosts = new Map(), sigs = new Map();
 const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+// Which outside address touched which host, and which alert names, come from every host's lists: they are
+// read once, one host at a time (vfHost.scan unpacks them and keeps none). Until that is done (indexed) the
+// view waits to open. A host's own pivots need its lists, which are unpacked when it joins the graph.
+const alertHosts = new Set();
+let indexed = false, openAsked = null, hideWait = null;
 Object.entries(FOCUS).forEach(([ip, f]) => {
+  (f.findings || []).forEach(x => { (x.cves || []).forEach(c => push(cveHosts, c, ip)); push(findHosts, x.name, ip); });
+});
+const indexHost = (ip, f) => {
   (f.attackers || []).forEach(a => {
+    if (a.kind === 'alert') alertHosts.add(ip);
     push(ipHosts, a.ip, {host: ip, kind: a.kind, n: a.sessions || 0, ports: (a.ports && a.ports.length ? a.ports : a.out_ports || []).slice(0, 3)});
     (a.alert_examples || []).forEach(x => { if (!x.name) return; if (!sigs.has(x.name)) sigs.set(x.name, {src: new Set(), dst: new Set()});
       sigs.get(x.name).src.add(a.ip); sigs.get(x.name).dst.add(ip); });
   });
-  (f.findings || []).forEach(x => { (x.cves || []).forEach(c => push(cveHosts, c, ip)); push(findHosts, x.name, ip); });
-});
+};
+const lazyHost = id => { const ip = id.startsWith('host:') ? id.slice(5) : ''; return ip && window.vfHost && vfHost.lazy(ip) ? ip : ''; };
+// run fn now, or as soon as the host's lists are unpacked (a few milliseconds) if the entity is still in the graph
+function whenLoaded(id, fn) {
+  const ip = lazyHost(id);
+  if (!ip) return fn();
+  vfHost.load(ip).then(() => { if (ents.has(id)) fn(); }, () => {});
+}
 const portTxt = ps => (ps || []).length ? ':' + ps.slice(0, 3).join(' :') : '';
 const findingOf = (ip, name) => ((FOCUS[ip] || {}).findings || []).find(x => x.name === name) || {};
 const svcKey = f => (f.port || 0) + '/' + (f.proto || 'tcp');
@@ -222,6 +237,7 @@ function addEntity(id, parent, at) {
   if (ents.has(id)) return false;
   const e = entity(id);
   ents.set(id, {id, e, x: at ? at.x : 0, y: at ? at.y : 0, tx: 0, ty: 0, r: 17, parent: parent || null, ran: new Map()});
+  if (lazyHost(id)) whenLoaded(id, () => { if (isOpen && selected === id) renderProps(); });   // its pivots are ready by the time it is clicked
   return true;
 }
 function link(a, b, label, color) {
@@ -233,6 +249,7 @@ function link(a, b, label, color) {
 function runPivot(id, pk, relayout = true) {
   const pv = pivotsOf(id).find(p => p.key === pk), at = ents.get(id); if (!pv || !at) return 0;
   if (at.ran.has(pk)) return 0;
+  if (lazyHost(id)) { whenLoaded(id, () => runPivot(id, pk, relayout)); return 0; }
   const made = {ents: [], links: [], hits: new Set(), pairs: []};
   pv.run(keyOf(id)).forEach(r => {
     const parent = r.parent || id, from = ents.get(parent) || at;
@@ -485,8 +502,10 @@ cv.addEventListener('pointerup', e => {
 cv.addEventListener('dblclick', e => {
   const n = hit(e.offsetX, e.offsetY); if (!n) return;
   select(n.id);
-  const next = pivotsOf(n.id).find(p => !n.ran.has(p.key) && p.run(keyOf(n.id)).length);
-  if (next) runPivot(n.id, next.key);
+  whenLoaded(n.id, () => {
+    const next = pivotsOf(n.id).find(p => !n.ran.has(p.key) && p.run(keyOf(n.id)).length);
+    if (next) runPivot(n.id, next.key);
+  });
 });
 cv.addEventListener('wheel', e => {
   e.preventDefault();
@@ -558,6 +577,7 @@ function syncViewButtons() {
   root.querySelector('[data-view="paths"]').hidden = !paths || paths.hidden;
   root.querySelector('[data-view="timeline"]').hidden = !tl || tl.hidden;
 }
+document.addEventListener('vf-views', syncViewButtons);
 // start from what the analyst types: a host name or address, an outside address, a CVE or an IOC domain
 $('iv-seed-list').innerHTML = (D.nodes || []).filter(h => h.pri === 'P1').slice(0, 200)
   .map(h => `<option value="${esc(shown(h.id))}">${esc(h.name || '')}</option>`).join('') +
@@ -582,7 +602,10 @@ $('iv-seed').addEventListener('keydown', ev => {
 });
 
 // a new case from one entity; auto opens the first ring of pivots, the way an analyst would start
+let startAsk = 0;
 function start(id, auto) {
+  const ask = ++startAsk, ip = lazyHost(id);
+  if (ip) { vfHost.load(ip).then(() => { if (ask === startAsk) start(id, auto); }, () => {}); return; }
   ents.clear(); links.length = 0; selected = null; seedId = id; hidden.clear();
   addEntity(id, null);
   if (auto) {
@@ -601,7 +624,7 @@ function start(id, auto) {
 function defaultLead() {
   const f = window.VFExplorer && window.VFExplorer.focused && window.VFExplorer.focused();
   if (f && FOCUS[f]) return 'host:' + f;
-  const lead = Object.keys(FOCUS).find(ip => IOCS.some(m => (m.hosts || []).includes(ip)) && (FOCUS[ip].attackers || []).some(a => a.kind === 'alert'));
+  const lead = Object.keys(FOCUS).find(ip => IOCS.some(m => (m.hosts || []).includes(ip)) && alertHosts.has(ip));
   return 'host:' + (lead || (FOCUS[D.start] ? D.start : Object.keys(FOCUS)[0]));
 }
 
@@ -615,6 +638,11 @@ $('iv-about').addEventListener('mouseenter', () => clearTimeout(aboutTimer));
 $('iv-about').addEventListener('mouseleave', () => { clearTimeout(aboutTimer); aboutTimer = setTimeout(closeAbout, 3000); });
 // open(): the case as it was left, or a new one from `id` ("host:10.0.0.5", or a plain address, CVE, domain)
 function open(id) {
+  if (!indexed) {       // still reading every host's lists: open as soon as that is done
+    openAsked = {id};
+    if (!hideWait && vfHost.wait) hideWait = vfHost.wait('Reading every host\'s details…');
+    return;
+  }
   if (window.VFPaths) window.VFPaths.close();
   if (window.VFTimeline) window.VFTimeline.close();
   const want = id ? resolve(id) : null;
@@ -667,6 +695,13 @@ function fromAddress() {
   if (m && !(isOpen && !m[1])) open(m[1] ? decodeURIComponent(m[1]) : null);
 }
 addEventListener('hashchange', fromAddress);
+const whenIndexed = () => {
+  indexed = true;
+  if (hideWait) { hideWait(); hideWait = null; }
+  if (openAsked) { const a = openAsked; openAsked = null; open(a.id); }
+};
+if (window.vfHost) vfHost.scan(indexHost, whenIndexed);
+else { Object.entries(FOCUS).forEach(([ip, f]) => indexHost(ip, f)); whenIndexed(); }
 fromAddress();
 // stats(): read-only counts for the browser smoke test (scripts/smoke): entities, links, and entities that
 // ended up with no usable position

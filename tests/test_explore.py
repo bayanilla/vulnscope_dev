@@ -67,6 +67,34 @@ class ExploreTests(unittest.TestCase):
         self.assertEqual(explore.read_data(page), json.loads(json.dumps(self.data, default=str)))
         self.assertIn("not confirmed compromise", page)
 
+    def test_host_lists_are_packed_per_host(self):
+        """A host's long lists are not in the first block of data: each host has its own packed piece,
+        which the page unpacks when the host is opened, and read_data puts them all back."""
+        import base64
+        import zlib
+        page = explore.html(self.data)
+        m = re.search(r'<script id="vf-data"[^>]*>(.*?)</script>', page, re.S)
+        core = json.loads(zlib.decompress(base64.b64decode(m.group(1)), 31))
+        self.assertEqual(set(core["focus"]), set(self.data["focus"]))
+        for ip, card in core["focus"].items():
+            full = self.data["focus"][ip]
+            self.assertFalse(set(card) & set(explore.LAZY_KEYS), ip)
+            self.assertEqual(card["~"], [len(full["attackers"]), len(full["peers"])], ip)
+            self.assertEqual(card["attackers_total"], full["attackers_total"], ip)
+        pieces = dict(explore._HOST.findall(page))
+        self.assertEqual(set(pieces), set(self.data["focus"]))
+        for b64 in pieces.values():
+            self.assertRegex(b64, r"^[A-Za-z0-9+/=]+$")          # base64 only: nothing can close the tag
+        # a page whose piece for one host is gone is damaged, not silently short
+        host = next(iter(pieces))
+        broken = re.sub(r'<script class="vf-host"[^>]*data-host="%s">[^<]*</script>' % re.escape(host), "", page)
+        with self.assertRaises(ValueError):
+            explore.read_data(broken)
+        # splitting twice changes nothing, so a page read back and written again is the same page
+        again, none = explore._split(core)
+        self.assertEqual(again, core)
+        self.assertEqual(none, {})
+
     def test_views_wait_for_builtin_unpacking(self):
         # the browser's own gzip decoder unpacks the data (no bundled library), and every view that reads
         # it starts only once it is there, in page order after vf_data.js

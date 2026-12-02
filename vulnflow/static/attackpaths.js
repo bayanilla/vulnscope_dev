@@ -25,8 +25,14 @@ if (!D.inports) for (const F of Object.values(D.focus || {})) for (const p of F.
   const c = inports[p.ip] = inports[p.ip] || {};
   for (const port of p.ports_out || []) c[port] = (c[port] || 0) + 1;
 }
-for (const n of D.nodes || []) {
-  const F = (D.focus || {})[n.id] || {}, att = F.attackers || [], cap = F.capped, kinds = {};
+// Each host's lists are read once, one host at a time (vfHost.scan unpacks them and keeps none), and only what
+// the paths need is kept: its alerts, the peers and second hops likely enough to carry a path, and the five
+// peers its card names. In a big report this takes a moment, and the view is offered once it is done.
+const NODE = new Map((D.nodes || []).map(n => [n.id, n]));
+const slimPeer = p => ({ip: p.ip, p: p.p, why: p.why, ports_out: p.ports_out});
+const visit = (id, F) => {
+  const n = NODE.get(id); if (!n) return;
+  const att = F.attackers || [], cap = F.capped, kinds = {};
   if (cap) Object.assign(kinds, cap.kinds); else for (const a of att) kinds[a.kind] = (kinds[a.kind] || 0) + 1;
   H[n.id] = {
     n: n.name ? n.name.split('.')[0] : '', sub: n.subnet || 'other', pri: n.pri, sev: n.sev, score: n.score || 0,
@@ -36,9 +42,15 @@ for (const n of D.nodes || []) {
     inports: D.inports ? D.inports[n.id] || [] : Object.entries(inports[n.id] || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => +e[0]),
     times: cap ? null : att.filter(a => a.first).map(a => [a.kind[0], a.first]), bars: cap ? cap.times : null,
     find: (F.findings || []).slice(0, 4), nfind: (F.findings || []).length,
-    peers: F.peers || [], hop2: F.hop2 || [], ot: F.ot_events_total || 0,
+    peers: (F.peers || []).filter((p, i) => i < 5 || p.p >= .1).map(slimPeer),
+    hop2: (F.hop2 || []).filter(t => t.p >= .1).map(t => ({ip: t.ip, via: t.via, p: t.p, why: t.why})), ot: F.ot_events_total || 0,
   };
-}
+};
+const noCard = () => { for (const n of D.nodes || []) if (!H[n.id]) visit(n.id, {}); };   // a drawn host with no card
+if (window.vfHost) vfHost.scan(visit, () => { noCard(); main(); });
+else { for (const [id, F] of Object.entries(D.focus || {})) visit(id, F); noCard(); main(); }
+function main() {
+{ const inOrder = {}; for (const n of D.nodes || []) inOrder[n.id] = H[n.id]; for (const k of Object.keys(H)) delete H[k]; Object.assign(H, inOrder); }
 for (const m of D.ioc_matches || []) {
   const url = (m.articles || [])[0] || '', slug = url.replace(/\/+$/, '').split('/').pop();   // an IOC may have no article
   for (const ip of m.hosts || []) (IOC[ip] = IOC[ip] || []).push({v: m.value, t: m.type, src: (m.sources || [''])[0], slug});
@@ -109,7 +121,7 @@ for (const ip of Object.keys(H)) {
 }
 CHAINS.sort((a, b) => b.risk - a.risk);
 if (!CHAINS.length) { openBtn.hidden = true; return; }
-openBtn.hidden = false;
+openBtn.hidden = false; document.dispatchEvent(new Event('vf-views'));
 const TOTAL = CHAINS.reduce((s, c) => s + c.risk, 0);
 
 // drawn lines: diverse entries and first pivots, then each extended to its best deeper target
@@ -493,4 +505,5 @@ addEventListener('keydown', e => {
 addEventListener('resize', () => { if (state.open) { renderMap(); renderTimeline(); } });
 if (/[?&#]paths\b/.test(location.search + location.hash)) open();
 window.VFPaths = {open, close, select, toggleCut, walk, LINES, CHAINS};
+}
 });

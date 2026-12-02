@@ -380,10 +380,15 @@ function arc(list, dir) {
 function peerNode(ip) {
   return nodes.get(ip) || node({id: ip, name: '', scanned: false, sev: '', subnet: '', pri: '', score: 0, ev: '', os: ''});
 }
-function focus(id, push = true) {
+// A host's long lists are unpacked the first time it is opened (vf_data.js, vfHost); that takes a few
+// milliseconds, and the host opens when they are there unless another host or the overview was asked for since.
+let focusAsk = 0;
+function focus(id, push = true, then) {
   wake();
   const F = D.focus[id];
   if (!F) return;
+  const ask = ++focusAsk;
+  if (vfHost.lazy(id)) { vfHost.load(id).then(() => { if (ask === focusAsk) focus(id, push, then); }, () => {}); return; }
   loadFullLists(id);
   if (push && state.focus && state.focus !== id) state.history.push(state.focus);
   stopSpin();
@@ -459,6 +464,7 @@ function focus(id, push = true) {
   cam.ty = (minY + maxY) / 2 + phonePanelH / 2 / cam.tz;
   if (!state.motion) snap();
   renderPanel(id); renderList();
+  if (then) then();
 }
 function mkEdge(a, b, color, weight, dashed, kind, info, bend, small) {
   const w = small ? 0.8 : 1 + Math.min(5, Math.log2(1 + weight));
@@ -467,7 +473,7 @@ function mkEdge(a, b, color, weight, dashed, kind, info, bend, small) {
     parts: Array.from({length: count}, () => Math.random()), speed: 0.12 + Math.random() * 0.1};
 }
 function overview() {
-  wake();
+  wake(); focusAsk++;
   state.mode = 'overview'; state.focus = null; state.history = [];
   document.body.classList.remove('focused'); placeViewctl();
   history.replaceState(null, '', '#');
@@ -1380,12 +1386,16 @@ const groupOf = id => { const d = nodes.get(id).d; return COMBINED ? 'net:' + (d
 const IP_LIKE = /^[0-9a-f.:/]+$/, FULL_V4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 let trafficIdx = null;                   // host -> {atk, peer}: the addresses in its lists, as shown
 const trafficHit = new Map();            // host -> {k: 'atk' | 'peer', ip, more}
+// Built on the first search by address, from every host's lists (vfHost.scan unpacks them one host at a time
+// and keeps none); in a big report that takes a moment, and the list is drawn again when it is complete.
+let trafficReady = false;
 function trafficIndex() {
   if (!trafficIdx) {
     trafficIdx = new Map();
-    for (const [id, F] of Object.entries(D.focus))
-      trafficIdx.set(id, {atk: F.attackers.map(a => String(shown(a.ip)).toLowerCase()),
-                          peer: F.peers.map(p => String(shown(p.ip)).toLowerCase())});
+    vfHost.scan((id, F) => trafficIdx.set(id, {atk: F.attackers.map(a => String(shown(a.ip)).toLowerCase()),
+                                              peer: F.peers.map(p => String(shown(p.ip)).toLowerCase())}),
+      () => { const late = trafficReady === null; trafficReady = true; if (late) renderList(); });
+    if (!trafficReady) trafficReady = null;     // still unpacking: renderList again when done
   }
   return trafficIdx;
 }
@@ -1421,7 +1431,7 @@ function showMatch(id) {
     .find(x => String(shown(x.dataset.ip)).toLowerCase() === hit.ip);
   if (e) { e.open = true; e.classList.add('found'); e.scrollIntoView({block: 'center'}); }
 }
-function openFromList(id) { focus(id); showMatch(id); }
+function openFromList(id) { focus(id, true, () => showMatch(id)); }
 // Opened through VulnScope, an IP search on a report whose lists were cut also asks VulnScope, which
 // searches every host's full lists; its hosts are added to the ones found in the page.
 let wide = {q: '', st: '', hits: new Map(), offMap: 0, more: false}, wideTimer = 0;
@@ -1457,8 +1467,9 @@ function renderList() {
     return !!hit;
   });
   renderRows(rows, q);
+  if (m && trafficReady === null) $('hostlist').insertAdjacentHTML('beforeend', '<div class="hnote" role="status">Searching every host\'s traffic in this page…</div>');
   // lists cut on busy hosts: an address only in the cut part is found by VulnScope, or not at all from disk
-  if (!m || COMBINED || !Object.values(D.focus).some(F => F.attackers.length < F.attackers_total || F.peers.length < F.peers_total)) return;
+  if (!m || COMBINED || !Object.values(D.focus).some(F => { const [a, p] = vfHost.counts(F); return a < F.attackers_total || p < F.peers_total; })) return;
   let note;
   if (CONTACTS) {
     searchWide(q);
@@ -1983,6 +1994,7 @@ resize();
   set3d(can3d && !/[?&#]2d\b/.test(q) && (/[?&#]3d\b/.test(q) || pref !== '0'), false);
 }
 renderList(); fitOverview(); placeViewctl();
+if (Object.keys(D.focus).some(vfHost.lazy)) trafficIndex();   // with packed lists, index them in the one shared pass, so the first search by address does not wait
 const introText = COMBINED ? `Combining ${REPS.length} reports from ${COMBINED.networks} network${COMBINED.networks === 1 ? '' : 's'}` : telemetryOnly ? `Exploring ${c.hosts} observed hosts and ${c.flows.toLocaleString()} sessions` : `Correlating ${c.hosts} hosts against ${c.flows.toLocaleString()} sessions`;
 if (state.motion) {
   let i = 0; const it = setInterval(() => { $('intro-text').textContent = introText.slice(0, ++i) + (i < introText.length ? '▌' : ''); if (i >= introText.length) clearInterval(it); }, 22);
