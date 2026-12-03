@@ -9,8 +9,11 @@ Choose one of the folders directly under `samples/`:
   Zeek notice. Vulnerability status is therefore unknown, while connections and alerts remain visible.
 - `hosts_onprem_and_aws/` is a separate, larger example: 4,324 hosts at a fictional company whose
   on-prem network extends into AWS. It has a Nessus scan of every host, Palo Alto firewall traffic
-  and IPS alerts, a Zeek connection log, and AWS VPC Flow Logs for two VPCs. See
+  and IPS alerts, a Zeek connection log, AWS VPC Flow Logs for two VPCs, and an AWS CloudTrail file. See
   [the host sample](#the-4324-host-sample-on-prem-and-aws) below.
+- `aws_cloudtrail_only/` holds only the AWS CloudTrail file from the host sample, as CloudTrail
+  delivers it to S3. With no network logs the Explorer centres on the AWS account: identities and the
+  resources they touched stand in for hosts. See [the CloudTrail story](#aws-cloudtrail-in-the-host-sample).
 - `gootloader_seo_poisoning/` replays one published intrusion, from a poisoned search result to the
   domain controllers, as Zeek, Suricata, Palo Alto and Nessus data for a fictional 115-host company.
   See [the Gootloader sample](#the-gootloader-sample-seo-poisoning-to-domain-control) below.
@@ -131,6 +134,23 @@ Fictional investigation leads in the data:
   back to it on port 4444 and later sends it about 46 MB. There is no IPS in AWS, so this is a lead
   to investigate, not corroborated exploitation.
 - `sbx-dev-03` has SSH open to the internet; a burst of attempts arrives and three are accepted.
+
+#### AWS CloudTrail in the host sample
+
+`111122223333_CloudTrail_us-east-2_..._Sample0CloudTr01.json` is two days of API calls for the
+fictional account `111122223333`, in the S3 delivery layout (one JSON file with a `Records` array,
+records in no particular order; S3 gzips it as `.json.gz`, which reads the same). Routine activity: administrators sign in (one without MFA),
+the web and worker instance roles read their secrets and parameters from inside the VPC, AWS
+services act for the account, Terraform launches `web-prod-07`, and root signs in once.
+
+The story continues the `web-prod-07` lead above. On the second day `203.0.113.66` uses
+`web-prod-07`'s instance role credentials from outside AWS, probes about 30 calls that are denied,
+and reads two secrets. Then, with the `svc-deploy` access key it found, it creates a new access key,
+opens SSH to `0.0.0.0/0` on a security group, makes a bucket policy public, and stops the trail.
+Separately, `198.51.100.23` fails eight console sign-ins in a few minutes. In the Explorer the
+AWS account node sits above the internet arc with a red beam from `203.0.113.66`, `web-prod-07`'s
+card has a Cloud activity section, and the Timeline has the flagged calls on its Cloud API rail.
+Regenerate with `python3 -m vulnflow.sample_cloudtrail samples`.
 - Some desktops reach the OpenSLP service on ESXi hosts that the scan flags for CVE-2021-21974.
 
 The Explorer draws at most 2,000 hosts. With this sample it draws the riskiest 2,000 of the hosts with

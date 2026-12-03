@@ -648,12 +648,12 @@ class PartWriter:
     def __init__(self, workdir: str, fid: int, batch_size: int = DEFAULT_BATCH):
         self.dir, self.fid, self.batch_size = workdir, fid, batch_size
         self.con = None
-        self.flows, self.events = [], {"zeek_events": [], "ot_events": []}
+        self.flows, self.events = [], {"zeek_events": [], "ot_events": [], "cloud_events": []}
         self.n_flows = self.n_events = 0
         self.base = fid << FID_SHIFT
         self._batch = 0
         self._days: dict[int, str] = {}
-        self.counts = {"zeek_events": 0, "ot_events": 0}
+        self.counts = {"zeek_events": 0, "ot_events": 0, "cloud_events": 0}
 
     def _con(self):
         if self.con is None:
@@ -680,6 +680,14 @@ class PartWriter:
         if isinstance(e, OTEvent):
             self._add_event("ot_events", dict(row, protocol=e.protocol, operation=e.operation,
                                               direction=e.direction))
+
+    def add_cloud_event(self, e) -> None:
+        """A cloud API call (CloudEvent), kept apart from the Zeek events."""
+        ord_ = self.base + self.n_events
+        self.n_events += 1
+        self._add_event("cloud_events", {"ord": ord_, "ts": _us(e.ts), "stream": e.stream, "uid": e.uid,
+                                         "src_ip": e.src_ip, "dst_ip": e.dst_ip, "source": e.source,
+                                         "fields": e.fields})
 
     def _add_event(self, name, row):
         self.events[name].append(row)

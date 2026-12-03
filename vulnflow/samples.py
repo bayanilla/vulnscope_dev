@@ -526,8 +526,10 @@ def generate_bundles(outdir: str, seed: int = 7) -> list[str]:
     """Write the scan-backed example, a matching network-only example, the large
     4,324-host on-prem + AWS example, the Gootloader intrusion replay and the two-company
     Compare sample (whose Ridgeline head office is the Gootloader replay), and the two agentic
-    offensive framework samples (Artex AI, CyberStrike AI)."""
-    from . import sample_artex, sample_compare, sample_cyberstrike, sample_gootloader, sample_hosts
+    offensive framework samples (Artex AI, CyberStrike AI). The AWS CloudTrail file joins the 4,324-host
+    example, and a CloudTrail-only folder shows the account view with no network logs."""
+    from . import (sample_artex, sample_cloudtrail, sample_compare, sample_cyberstrike, sample_gootloader,
+                   sample_hosts)
     full = generate(os.path.join(outdir, "scan_and_telemetry"), seed)
     telemetry_dir = os.path.join(outdir, "telemetry_only")
     os.makedirs(telemetry_dir, exist_ok=True)
@@ -539,6 +541,7 @@ def generate_bundles(outdir: str, seed: int = 7) -> list[str]:
         shutil.copy2(path, target)
         copied.append(target)
     hosts = sample_hosts.generate(os.path.join(outdir, sample_hosts.FOLDER))
+    hosts += sample_cloudtrail.generate(outdir)
     goot = sample_gootloader.generate(os.path.join(outdir, sample_gootloader.FOLDER))
     two = sample_compare.generate(os.path.join(outdir, sample_compare.FOLDER))
     artex = sample_artex.generate(os.path.join(outdir, sample_artex.FOLDER))

@@ -26,7 +26,7 @@ _active: set[str] = set()          # cases with a job queued or running in this 
 _workers = 0
 DETECT_LIMIT = 2000                # larger evidence is listed by file type, not by format
 LABELS = {"zeek": "Zeek logs", "filebeat_zeek": "Zeek logs (Elastic/Filebeat)", "paloalto": "Palo Alto logs",
-          "aws_vpcflow": "VPC flow logs", "suricata": "Suricata alerts", "generic": "Flow CSV",
+          "aws_vpcflow": "VPC flow logs", "aws_cloudtrail": "AWS CloudTrail", "suricata": "Suricata alerts", "generic": "Flow CSV",
           "mde": "Defender for Endpoint events", "nessus": "Nessus scan", "nessus_csv": "Nessus scan (CSV)", "pcap": "Packet captures",
           "ioc": "IOC list", "other": "Other files"}
 

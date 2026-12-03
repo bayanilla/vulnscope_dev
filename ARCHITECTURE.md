@@ -102,6 +102,7 @@ Folder path, Browse, upload, or command line
 | `vulnflow/store.py` | Batched Parquet writing, cross-sensor de-duplication and DuckDB queries |
 | `vulnflow/model.sql`, `sqlfile.py` | The correlator's named SQL queries in one file, and the loader for them |
 | `vulnflow/resources.py` | DuckDB memory, thread and spill sizing; one-job-at-a-time slot; limit-hit messages |
+| `vulnflow/parsers/cloudtrail.py`, `cloudtrail.py` | AWS CloudTrail: reading S3, JSON and console exports into `cloud_events`; the risky-call rules, callers tied to hosts and flow logs, the Explorer's AWS account node and the CloudTrail-only identity view, the report section |
 | `vulnflow/correlate.py` | Exposure, blast radius, indicator grading, scoring weights and coverage |
 | `vulnflow/netmap.py` | Optional network map parsing and on-prem/cloud labeling |
 | `vulnflow/scanners.py` | Scanner detection from traffic, the optional `known_scanners.csv`, the one-way sensor check |

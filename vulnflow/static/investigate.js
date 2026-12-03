@@ -47,7 +47,22 @@ const TYPES = {
   article: {name: 'Source article', color: PAL.article, icon: pict('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>')},
   subnet:  {name: 'Subnet', color: PAL.subnet, icon: pict('<circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M12 12l-5.5 5.5M12 12l5.5 5.5"/>')},
 };
+// AWS account activity (CloudTrail), when the report has it
+const CLOUD = D.cloud || null;
+const AWSC = LIGHT ? '#b8670a' : CALM ? '#b9874a' : '#e88a12';
+if (CLOUD) Object.assign(TYPES, {
+  aws:  {name: 'AWS account', color: AWSC, icon: pict('<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z"/>')},
+  idn:  {name: 'AWS identity', color: LIGHT ? '#4f6fa8' : CALM ? '#5f6f8f' : '#4a66a8', icon: pict('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>')},
+  key:  {name: 'Access key', color: LIGHT ? '#8a6d3b' : CALM ? '#7a6a4a' : '#8a6a2e', icon: pict('<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/>')},
+  call: {name: 'Flagged AWS call', color: PAL.alert, icon: pict('<path d="M4 6l5 6-5 6M11 18h9"/>')},
+  res:  {name: 'AWS resource', color: LIGHT ? '#4f7a6a' : CALM ? '#4d6a60' : '#2f7a64', icon: pict('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>')},
+});
 const TYPE_ORDER = Object.keys(TYPES);
+const IDN = new Map(((CLOUD && CLOUD.identities) || []).map(x => [x.id, x]));
+const KEYS = new Map(((CLOUD && CLOUD.keys) || []).map(x => [x.key, x]));
+const RES = new Map(((CLOUD && CLOUD.resources) || []).map(x => [x.id, x]));
+const FLAGS = (CLOUD && CLOUD.flagged) || [];
+const CALLERS = new Map(((CLOUD && CLOUD.callers) || []).map(x => [x.name, x]));
 const IMG = {};
 TYPE_ORDER.forEach(t => { const im = new Image(); im.onload = () => draw(); im.src = TYPES[t].icon; IMG[t] = im; });
 
@@ -55,6 +70,13 @@ TYPE_ORDER.forEach(t => { const im = new Image(); im.onload = () => draw(); im.s
 const HOSTS = new Map((D.nodes || []).map(n => [n.id, n]));
 const isHost = ip => HOSTS.has(ip) || !!FOCUS[ip];
 const entOf = ip => (isHost(ip) ? 'host:' : 'ip:') + ip;
+// CloudTrail only: identities and resources are the hosts, so they keep their host entity
+const idnEnt = id => isHost(id) ? 'host:' + id : 'idn:' + id;
+const resEnt = id => isHost(id) ? 'host:' + id : 'res:' + id;
+const callerEnt = ip => CALLERS.has(ip) && CALLERS.get(ip).where === 'aws' ? null : entOf(ip);
+const flagLabel = f => f.title.length > 30 ? f.title.slice(0, 28) + '…' : f.title;
+const sevCol = s => s === 'high' ? PAL.crit : s === 'medium' ? PAL.med : PAL.low;
+const idnsFrom = ip => ((CLOUD && CLOUD.identities) || []).filter(x => (x.ips || []).some(([a]) => a === ip));
 const shortName = ip => { const h = HOSTS.get(ip); return h && h.name ? h.name.split('.')[0] : ''; };
 const IOCS = D.ioc_matches || [];
 const iocByValue = new Map(IOCS.map(m => [m.value, m]));
@@ -134,6 +156,32 @@ function entity(id) {
   } else if (type === 'article') {
     let site = key; try { site = new URL(key).hostname; } catch (_) {}
     e.label = site; e.sub = 'article'; e.props = [['Source', site], ['Address', key]];
+  } else if (type === 'aws') {
+    e.label = CLOUD.label; e.sub = `${CLOUD.flagged_total} flagged`;
+    e.props = [['Account', (CLOUD.accounts || []).join(', ') || '–'], ['API calls', CLOUD.events], ['Denied', CLOUD.denied], ['Flagged calls', CLOUD.flagged_total],
+      ['Caller addresses', CLOUD.callers_total], ['From', (CLOUD.window[0] || '').slice(0, 16).replace('T', ' ')], ['To', (CLOUD.window[1] || '').slice(0, 16).replace('T', ' ')]];
+  } else if (type === 'idn') {
+    const x = IDN.get(key) || {};
+    e.full = key; e.label = key.length > 30 ? key.slice(0, 28) + '…' : key; e.sub = x.type || '';
+    if (x.flagged) e.color = sevCol(x.severity);
+    e.props = [['Identity', key], ['Type', x.type || '–'], ['Calls', x.events ?? '–'], ['Denied', x.denied ?? '–'], ['Flagged', x.flagged ?? '–'],
+      ['From', (x.ips || []).slice(0, 4).map(i => i[0]).join(', ') || '–'], ['User agent', ((x.user_agents || [])[0] || ['–'])[0]]];
+  } else if (type === 'key') {
+    const x = KEYS.get(key) || {};
+    e.sub = key.startsWith('ASIA') ? 'temporary' : key.startsWith('AKIA') ? 'long-term' : '';
+    if (x.flagged) e.color = sevCol(x.severity);
+    e.props = [['Access key', key], ['Calls', x.events ?? '–'], ['Flagged', x.flagged ?? '–'], ['Identity', ((x.identities || [])[0] || ['–'])[0]],
+      ['From', (x.ips || []).slice(0, 4).map(i => i[0]).join(', ') || '–']];
+  } else if (type === 'call') {
+    const f = FLAGS[+key] || {};
+    e.label = f.event || key; e.sub = flagLabel(f); e.color = sevCol(f.severity); e.full = f.title;
+    e.props = [['Rule', f.title], ['Severity', f.severity], ['Call', `${f.event} (${(f.source || '').replace('.amazonaws.com', '')})`], ['When', (f.ts || '').replace('T', ' ').replace('Z', ' UTC')],
+      ['Identity', f.identity], ['From', f.ip || f.caller || '–'], ['Access key', f.key || '–'], ['Error', f.error || '–'], ['Detail', f.detail || '–'], ['ATT&CK', f.technique]];
+  } else if (type === 'res') {
+    const x = RES.get(key) || {};
+    e.full = key; e.label = key.length > 30 ? key.slice(0, 28) + '…' : key; e.sub = x.kind || '';
+    if (x.flagged) e.color = sevCol(x.severity);
+    e.props = [['Resource', key], ['Kind', x.kind || '–'], ['Calls on it', x.events ?? '–'], ['Flagged', x.flagged ?? '–'], ['Instance address', x.host || '–']];
   } else if (type === 'subnet') {
     const n = (D.nodes || []).filter(h => h.subnet === key).length;
     e.sub = `${n} host${n === 1 ? '' : 's'}`; e.props = [['Subnet', key], ['Hosts', n]];
@@ -207,6 +255,50 @@ const PIVOTS = {
       .map(h => ({id: 'host:' + h.id, label: 'contains', color: PAL.line, from: 'me'}))},
   ],
 };
+if (CLOUD) {
+  // one entity per rule, address and identity (eight failed sign-ins in a row are one lead)
+  const flagsWhere = fn => { const seen = new Set(); return FLAGS.map((f, i) => [f, i]).filter(([f]) => {
+    const k = f.rule + '|' + f.ip + '|' + f.identity; if (!fn(f) || seen.has(k)) return false; seen.add(k); return true; }).slice(0, LIMIT)
+    .map(([f, i]) => ({id: 'call:' + i, label: flagLabel(f), color: sevCol(f.severity), from: 'me'})); };
+  const fromIps = ips => (ips || []).slice(0, LIMIT).map(([ip, n]) => callerEnt(ip) && ({id: callerEnt(ip), label: `${n} call${n === 1 ? '' : 's'} from`,
+    color: (CALLERS.get(ip) || {}).flagged ? PAL.crit : AWSC, from: 'it'})).filter(Boolean);
+  const awsPivots = [
+    {key: 'aws-idn', name: 'AWS identities used from it', run: ip => idnsFrom(ip).slice(0, LIMIT)
+      .map(x => ({id: idnEnt(x.id), label: 'used ' + ((x.ips.find(([a]) => a === ip) || [0, 0])[1]) + '×', color: x.flagged ? sevCol(x.severity) : AWSC, from: 'me'}))},
+    {key: 'aws-flag', name: 'Flagged AWS calls', run: ip => flagsWhere(f => f.ip === ip || ((CLOUD.instances || {})[(/\((i-[0-9a-z]+)\)/.exec(f.identity) || [])[1]] === ip && f.ip !== ip))},
+  ];
+  PIVOTS.host.push(...awsPivots, {key: 'aws-res', name: 'AWS resources it touched', run: id => ((IDN.get(id) || {}).resources || []).slice(0, LIMIT)
+    .map(([r, n]) => ({id: resEnt(r), label: `${n} call${n === 1 ? '' : 's'}`, color: (RES.get(r) || {}).flagged ? PAL.crit : PAL.line, from: 'me'}))});
+  PIVOTS.ip.push(...awsPivots);
+  PIVOTS.aws = [
+    {key: 'flag', name: 'Flagged calls', run: () => flagsWhere(() => true)},
+    {key: 'out', name: 'Outside addresses with flagged calls', run: () => (CLOUD.callers || []).filter(c => c.where === 'outside' && c.flagged).slice(0, LIMIT)
+      .map(c => ({id: entOf(c.ip), label: `${c.flagged} flagged`, color: PAL.crit, from: 'it'}))},
+    {key: 'idn', name: 'Riskiest identities', run: () => (CLOUD.identities || []).filter(x => x.flagged).slice(0, LIMIT)
+      .map(x => ({id: idnEnt(x.id), label: `${x.flagged} flagged`, color: sevCol(x.severity), from: 'me'}))},
+  ];
+  PIVOTS.idn = [
+    {key: 'ips', name: 'Addresses that used it', run: id => fromIps((IDN.get(id) || {}).ips)},
+    {key: 'keys', name: 'Access keys', run: id => ((IDN.get(id) || {}).keys || []).slice(0, LIMIT).map(([k, n]) => ({id: 'key:' + k, label: `${n} call${n === 1 ? '' : 's'}`, color: PAL.line, from: 'me'}))},
+    {key: 'flag', name: 'Flagged calls', run: id => flagsWhere(f => f.identity === id)},
+    {key: 'res', name: 'Resources it touched', run: id => ((IDN.get(id) || {}).resources || []).slice(0, LIMIT)
+      .map(([r, n]) => ({id: resEnt(r), label: `${n} call${n === 1 ? '' : 's'}`, color: (RES.get(r) || {}).flagged ? PAL.crit : PAL.line, from: 'me'}))},
+  ];
+  PIVOTS.key = [
+    {key: 'idn', name: 'Identity', run: k => ((KEYS.get(k) || {}).identities || []).slice(0, 4).map(([x]) => ({id: idnEnt(x), label: 'key of', color: PAL.line, from: 'it'}))},
+    {key: 'ips', name: 'Addresses that used it', run: k => fromIps((KEYS.get(k) || {}).ips)},
+    {key: 'flag', name: 'Flagged calls', run: k => flagsWhere(f => f.key === k)},
+  ];
+  PIVOTS.call = [
+    {key: 'who', name: 'Identity', run: i => FLAGS[+i] ? [{id: idnEnt(FLAGS[+i].identity), label: 'made by', color: PAL.line, from: 'it'}] : []},
+    {key: 'from', name: 'Caller address', run: i => FLAGS[+i] && FLAGS[+i].ip ? [{id: entOf(FLAGS[+i].ip), label: 'from', color: PAL.crit, from: 'it'}] : []},
+    {key: 'key', name: 'Access key', run: i => FLAGS[+i] && FLAGS[+i].key ? [{id: 'key:' + FLAGS[+i].key, label: 'with key', color: PAL.line, from: 'it'}] : []},
+  ];
+  PIVOTS.res = [
+    {key: 'who', name: 'Who touched it', run: r => ((RES.get(r) || {}).identities || []).slice(0, LIMIT).map(([x, n]) => ({id: idnEnt(x), label: `${n} call${n === 1 ? '' : 's'}`, color: PAL.line, from: 'it'}))},
+    {key: 'host', name: 'Instance host', run: r => (RES.get(r) || {}).host && isHost(RES.get(r).host) ? [{id: 'host:' + RES.get(r).host, label: 'runs on', color: PAL.line, from: 'me'}] : []},
+  ];
+}
 const pivotsOf = id => PIVOTS[id.slice(0, id.indexOf(':'))] || [];
 const keyOf = id => id.slice(id.indexOf(':') + 1);
 
@@ -581,11 +673,14 @@ document.addEventListener('vf-views', syncViewButtons);
 // start from what the analyst types: a host name or address, an outside address, a CVE or an IOC domain
 $('iv-seed-list').innerHTML = (D.nodes || []).filter(h => h.pri === 'P1').slice(0, 200)
   .map(h => `<option value="${esc(shown(h.id))}">${esc(h.name || '')}</option>`).join('') +
-  IOCS.slice(0, 200).map(m => `<option value="${esc(m.value)}">IOC ${esc(m.type)}</option>`).join('');
+  IOCS.slice(0, 200).map(m => `<option value="${esc(m.value)}">IOC ${esc(m.type)}</option>`).join('') +
+  (CLOUD ? '<option value="aws:account">AWS account</option>' + (CLOUD.keys || []).filter(k => k.flagged).slice(0, 50).map(k => `<option value="${esc(k.key)}">AWS access key</option>`).join('') : '');
 function resolve(q) {
   q = String(q || '').trim(); if (!q) return null;
   if (q.includes(':') && ents.has(q)) return q;
-  const asType = /^(host|ip|cve|domain|subnet|alert|article|svc|vuln):/.exec(q); if (asType) return q;
+  const asType = /^(host|ip|cve|domain|subnet|alert|article|svc|vuln|aws|idn|key|call|res):/.exec(q); if (asType) return q;
+  if (CLOUD && KEYS.has(q)) return 'key:' + q;
+  if (CLOUD && IDN.has(q) && !isHost(q)) return 'idn:' + q;
   const host = [...HOSTS.keys()].find(id => shown(id) === q) || [...HOSTS.values()].find(h => h.name && (h.name === q || h.name.split('.')[0] === q));
   if (host) return 'host:' + (typeof host === 'string' ? host : host.id);
   if (/^cve-/i.test(q) && cveHosts.has(q.toUpperCase())) return 'cve:' + q.toUpperCase();
@@ -615,6 +710,8 @@ function start(id, auto) {
       // follow the first alerting addresses one more step, and the IOC domains to their articles
       [...ents.values()].filter(n => n.e.type === 'ip' && n.parent === id && n.e.worst === 'alert').slice(0, 2).forEach(n => runPivot(n.id, 'alerts', false));
       [...ents.values()].filter(n => n.e.type === 'domain' && n.parent === id).forEach(n => runPivot(n.id, 'art', false));
+    } else if (t === 'aws') {
+      ['flag', 'out'].forEach(k => runPivot(id, k, false));
     } else pivotsOf(id).slice(0, 2).forEach(p => runPivot(id, p.key, false));
   }
   applyLayout(true); refreshUI();

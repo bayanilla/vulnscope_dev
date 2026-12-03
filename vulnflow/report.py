@@ -182,6 +182,9 @@ def _telemetry_report(res: dict, technical: bool) -> str:
     if "ioc_matches" in res:
         from .ioc_archive import markdown_section
         report += "\n" + markdown_section(res["ioc_matches"])
+    if res.get("cloud"):
+        from .cloudtrail import markdown_section as cloud_section
+        report += "\n" + cloud_section(res["cloud"], technical)
     return report
 
 
@@ -317,6 +320,9 @@ def executive_summary(res: dict) -> str:
     if "ioc_matches" in res:
         from .ioc_archive import markdown_section
         report += "\n" + markdown_section(res["ioc_matches"])
+    if res.get("cloud"):
+        from .cloudtrail import markdown_section as cloud_section
+        report += "\n" + cloud_section(res["cloud"], False)
     return report
 
 
@@ -467,6 +473,9 @@ def technical_report(res: dict) -> str:
     if "ioc_matches" in res:
         from .ioc_archive import markdown_section
         report += "\n" + markdown_section(res["ioc_matches"])
+    if res.get("cloud"):
+        from .cloudtrail import markdown_section as cloud_section
+        report += "\n" + cloud_section(res["cloud"], True)
     return report
 
 
