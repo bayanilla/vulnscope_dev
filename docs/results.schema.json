@@ -1182,6 +1182,612 @@
     },
     "article_briefs": {
       "type": "object"
+    },
+    "cloud": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "integer"
+        },
+        "denied": {
+          "type": "integer"
+        },
+        "service_calls": {
+          "type": "integer"
+        },
+        "window": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          }
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          }
+        },
+        "rule_counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "rules": {
+          "type": "object"
+        },
+        "flagged": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "severity": {
+                "type": "string"
+              },
+              "technique": {
+                "type": "string"
+              },
+              "ts": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ip": {
+                "type": "string"
+              },
+              "caller": {
+                "type": "string"
+              },
+              "identity": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "event": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              },
+              "error": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "event_id": {
+                "type": "string"
+              },
+              "user_agent": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rule",
+              "title",
+              "severity",
+              "technique",
+              "ts",
+              "ip",
+              "caller",
+              "identity",
+              "key",
+              "event",
+              "source",
+              "region",
+              "error",
+              "detail",
+              "event_id",
+              "user_agent",
+              "count"
+            ]
+          }
+        },
+        "flagged_total": {
+          "type": "integer"
+        },
+        "callers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "integer"
+              },
+              "denied": {
+                "type": "integer"
+              },
+              "flagged": {
+                "type": "integer"
+              },
+              "severity": {
+                "type": "string"
+              },
+              "first": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "last": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ips": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              },
+              "identities": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              },
+              "calls": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "required": [
+              "events",
+              "denied",
+              "flagged",
+              "severity",
+              "first",
+              "last",
+              "ips",
+              "identities",
+              "keys",
+              "calls"
+            ]
+          }
+        },
+        "callers_total": {
+          "type": "integer"
+        },
+        "identities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "integer"
+              },
+              "denied": {
+                "type": "integer"
+              },
+              "flagged": {
+                "type": "integer"
+              },
+              "severity": {
+                "type": "string"
+              },
+              "first": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "last": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ips": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              },
+              "identities": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              },
+              "calls": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "required": [
+              "events",
+              "denied",
+              "flagged",
+              "severity",
+              "first",
+              "last",
+              "ips",
+              "identities",
+              "keys",
+              "calls"
+            ]
+          }
+        },
+        "identities_total": {
+          "type": "integer"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "integer"
+              },
+              "denied": {
+                "type": "integer"
+              },
+              "flagged": {
+                "type": "integer"
+              },
+              "severity": {
+                "type": "string"
+              },
+              "first": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "last": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ips": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              },
+              "identities": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              },
+              "calls": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "required": [
+              "events",
+              "denied",
+              "flagged",
+              "severity",
+              "first",
+              "last",
+              "ips",
+              "identities",
+              "keys",
+              "calls"
+            ]
+          }
+        },
+        "keys_total": {
+          "type": "integer"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "resources_total": {
+          "type": "integer"
+        },
+        "instances": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "hosts": {
+          "type": "object"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "events",
+        "denied",
+        "service_calls",
+        "window",
+        "accounts",
+        "regions",
+        "services",
+        "rule_counts",
+        "rules",
+        "flagged",
+        "flagged_total",
+        "callers",
+        "callers_total",
+        "identities",
+        "identities_total",
+        "keys",
+        "keys_total",
+        "resources",
+        "resources_total",
+        "instances",
+        "hosts",
+        "note"
+      ]
     }
   },
   "required": [

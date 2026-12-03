@@ -299,8 +299,198 @@ function placeInet(yaw, resort = true) {
     n.ox = ring.cx + ring.R * 1.08 * Math.cos(ang); n.oy = ring.cy + ring.R * 1.08 * Math.sin(ang);
     if (n.ta > 0) { n.tx = n.ox; n.ty = n.oy; }
   });
+  if (typeof placeAws === 'function' && awsNode) placeAws();
 }
-(D.internet || []).slice(0, 48).forEach((e, i) => {
+// ---------------------------------------------------------------- AWS account (CloudTrail)
+// One node stands for the AWS account: next to the internet arc in 3D, at the top right in Flat, beside the
+// host in a host's view. Beams run to it from every address that called the AWS API: inside hosts up from
+// their pillars, outside addresses from their place on the arc. Callers with flagged calls glow red.
+const CLOUD = D.cloud || null;
+// with CloudTrail only, the 'hosts' are identities and resources
+const nHosts = n => CLOUD && CLOUD.standins ? `${n} item${n === 1 ? '' : 's'}` : `${n} host${n === 1 ? '' : 's'}`;
+const AWS_COL = LIGHT ? '#b8670a' : CALM ? '#d39a4a' : '#ff9f1c', FLAG_COL = C('#ff3b5c');
+const SEVC = {high: C('#ff3b5c'), medium: C('#ffd23f'), low: C('#4dabf7')};
+const cloudOf = id => CLOUD && CLOUD.hosts ? CLOUD.hosts[id] || null : null;
+const callerOf = ip => CLOUD ? (CLOUD.callers || []).find(c => c.name === ip) || null : null;
+const awsFlagged = CLOUD ? (CLOUD.flagged_total || 0) : 0;
+let awsNode = null;
+if (CLOUD) {
+  awsNode = {d: {id: CLOUD.label, name: CLOUD.label, scanned: false, sev: ''}, id: 'aws:account', x: ring.cx, y: ring.cy, z: ring.z + 400,
+    tx: ring.cx, ty: ring.cy, tz: ring.z, ox: ring.cx, oy: ring.cy, oz: ring.z, a: 0, ta: 0, r: 13, tr: 13,
+    color: awsFlagged ? FLAG_COL : AWS_COL, ext: true, aws: true, born: 0, info: CLOUD, labelled: true};
+  nodes.set(awsNode.id, awsNode);
+}
+// where the account sits in the overview: just past the near end of the internet arc in 3D, top right in Flat
+function placeAws() {
+  if (!awsNode || state.mode !== 'overview') return;
+  if (R3) {
+    // above the middle of the arc, over the INTERNET title
+    const ang = arcCenter(view.oyaw);
+    awsNode.ox = ring.cx + ring.R * 1.14 * Math.cos(ang); awsNode.oy = ring.cy + ring.R * 1.14 * Math.sin(ang); awsNode.oz = ring.z + 190 + ring.R * 0.16;
+  } else {
+    let maxX = -1e9, minY = 1e9;
+    nodes.forEach(n => { if (!n.ext && !n.domain) { maxX = Math.max(maxX, n.ox); minY = Math.min(minY, n.oy); } });
+    awsNode.ox = (maxX > -1e9 ? maxX : 0) + 260; awsNode.oy = (minY < 1e9 ? minY : 0) - 40; awsNode.oz = 0;
+  }
+  awsNode.tx = awsNode.ox; awsNode.ty = awsNode.oy; awsNode.tz = awsNode.oz; awsNode.ta = 1; awsNode.tr = 13;
+}
+// the callers drawn on the overview: [render node, caller row]
+function awsCallers() {
+  if (!CLOUD) return [];
+  const out = [];
+  (CLOUD.callers || []).forEach(c => {
+    const n = c.where === 'inside' ? nodes.get(c.ip) : nodes.get('inet:' + c.ip);
+    if (n && n.a > 0.02) out.push([n, c]);
+  });
+  return out;
+}
+function awsBeams3d(L, flows, cm) {
+  if (!awsNode || awsNode.a < 0.02 || cm < 0.02) return;
+  const hn = state.hover;
+  awsCallers().forEach(([n, c]) => {
+    const bad = c.flagged > 0, on = !hn || hn === n || hn === awsNode;
+    const col = RGB(bad ? FLAG_COL : AWS_COL), al = Math.min(n.a, awsNode.a) * cm * (bad ? 0.75 : 0.2) * (on ? 1 : 0.15);
+    const lift = n.inet ? 40 : 150;
+    const cc = [n.x, n.y, n.z, (n.x + awsNode.x) / 2, (n.y + awsNode.y) / 2, Math.max(n.z, awsNode.z) + lift, awsNode.x, awsNode.y, awsNode.z];
+    L.quad(cc[0], cc[1], cc[2], cc[3], cc[4], cc[5], cc[6], cc[7], cc[8], 16, bad ? 1.8 : 1, col, al, !bad && c.where === 'outside');
+    if (on && (bad || hn) && state.motion) flows.push({c: cc, col, al: Math.min(1, al * 1.6), size: 3.2, speed: 0.16});
+  });
+}
+function awsLines2d(T) {
+  if (!awsNode || awsNode.a < 0.02 || state.mode !== 'overview') return;
+  const [ax, ay] = toS(awsNode.x, awsNode.y);
+  awsCallers().forEach(([n, c]) => {
+    if (n.inet) return;
+    const [x, y] = toS(n.x, n.y), bad = c.flagged > 0;
+    ctx.globalAlpha = Math.min(n.a, awsNode.a) * (bad ? 0.8 : 0.25); ctx.strokeStyle = bad ? FLAG_COL : AWS_COL; ctx.lineWidth = bad ? 1.8 : 1;
+    ctx.setLineDash(bad ? [] : [4, 5]); ctx.beginPath(); ctx.moveTo(x, y);
+    ctx.quadraticCurveTo((x + ax) / 2, Math.min(y, ay) - 60, ax, ay); ctx.stroke(); ctx.setLineDash([]);
+  });
+  ctx.globalAlpha = 1;
+}
+// a host's view: the account below the host, an arrow from the host for its own calls, one from each
+// outside address on the left that called the API, and a red arrow when a call about this host was flagged
+function awsFocus(id, center, keep) {
+  if (!awsNode) return;
+  const card = cloudOf(id), F = D.focus[id] || {attackers: []};
+  const outside = F.attackers.slice(0, SIDE_MAX).filter(a => callerOf(a.ip));
+  if (!card && !outside.length && !CLOUD.standins) return;
+  awsNode.tx = 0; awsNode.ty = 250; awsNode.tz = 30; awsNode.ta = 1; awsNode.tr = 13; keep.add(awsNode.id);
+  if (CLOUD.standins) return;
+  if (card && card.events) {
+    const bad = card.calls.some(c => c.flag && !c.about);
+    edges.push(mkEdge(center, awsNode, bad ? FLAG_COL : AWS_COL, card.events, false, 'aws', {aws: true, card}, false, false));
+  }
+  outside.forEach(a => {
+    const n = nodes.get('ext:' + a.ip), c = callerOf(a.ip); if (!n) return;
+    edges.push(mkEdge(n, awsNode, c.flagged ? FLAG_COL : AWS_COL, c.events, !c.flagged, 'aws', {aws: true, caller: c}, true, n.small));
+  });
+}
+function drawAws(n, x, y, r) {
+  const s = Math.max(9, r * 1.15), bad = awsFlagged > 0;
+  ctx.shadowColor = bad ? FLAG_COL : AWS_COL; ctx.shadowBlur = CALM || LIGHT ? 0 : bad ? 26 : 14;
+  ctx.fillStyle = HOLLOW || 'rgba(20,16,8,.95)'; ctx.strokeStyle = AWS_COL; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - s, y - s * 0.72, s * 2, s * 1.44, 4) : ctx.rect(x - s, y - s * 0.72, s * 2, s * 1.44); ctx.fill(); ctx.stroke();
+  ctx.shadowBlur = 0;
+  if (bad) { ctx.strokeStyle = FLAG_COL; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, s + 7, 0, 7); ctx.stroke(); }
+  ctx.fillStyle = AWS_COL; ctx.font = `700 ${Math.max(8, Math.min(12, s * 0.75)) | 0}px ui-monospace,Menlo,monospace`; ctx.textAlign = 'center';
+  ctx.fillText('AWS', x, y + 4);
+  if (!state.labels) return;
+  ctx.font = '600 12px system-ui,-apple-system,Segoe UI,sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = LABEL_HALO;
+  const t = CLOUD.label.toUpperCase(), sub = `${CLOUD.events.toLocaleString()} API calls` + (awsFlagged ? ` · ${awsFlagged} flagged` : '');
+  // over the 3D overview the label goes above the node, clear of the INTERNET title under it
+  const y1 = R3 && state.mode === 'overview' ? y - s - 26 : y + s + 18;
+  ctx.strokeText(t, x, y1); ctx.fillStyle = AWS_COL; ctx.fillText(t, x, y1);
+  ctx.font = '10.5px ui-monospace,Menlo,monospace'; ctx.strokeText(sub, x, y1 + 13); ctx.fillStyle = bad ? FLAG_COL : C('#7f95b3'); ctx.fillText(sub, x, y1 + 13);
+}
+function awsTip() {
+  const fl = CLOUD.flagged || [], ins = (CLOUD.callers || []).filter(c => c.where === 'inside').length, outs = (CLOUD.callers || []).filter(c => c.where === 'outside').length;
+  return `<b>${esc(CLOUD.label)}</b> <span class="m">CloudTrail</span><br>${CLOUD.events.toLocaleString()} API call(s), ${CLOUD.denied.toLocaleString()} denied` +
+    `<br><span class="m">${ins} inside and ${outs} outside caller address(es)</span>` +
+    (fl.length ? '<br>' + fl.slice(0, 4).map(f => `<span style="color:${SEVC[f.severity]}">${esc(f.title)}</span> <span class="m">${esc(f.ip || f.caller)}</span>`).join('<br>') : '<br><span class="m">No flagged calls</span>') +
+    '<br><span class="m">Click for the account’s activity</span>';
+}
+const ruleTitle = r => (CLOUD && CLOUD.rules[r] || {}).title || r;
+// calls of one kind (same rule, address and identity; or the same routine call) as one row, in time order
+function groupCalls(calls) {
+  const by = new Map();
+  calls.forEach(c => {
+    const k = c.flag ? [c.flag, c.ip, c.who, c.about].join('|') : ['', c.call, c.ip, c.who, c.about].join('|');
+    if (!by.has(k)) by.set(k, Object.assign({}, c, {n: 0, names: new Map(), denied: 0, last: c.ts}));
+    const g = by.get(k); g.n++; g.names.set(c.call, (g.names.get(c.call) || 0) + 1); g.denied += !!c.error;
+    if (c.ts && c.ts < g.ts) g.ts = c.ts; if (c.ts && c.ts > g.last) g.last = c.ts;
+  });
+  return [...by.values()].sort((a, b) => (!a.flag - !b.flag) || (a.ts || '').localeCompare(b.ts || ''));
+}
+const utcTxt = t => (t || '').slice(0, 19).replace('T', ' ');
+// one row: the call(s), who, from where and when; flagged calls carry a pill with the rule
+function awsCallRow(c) {
+  const pill = c.flag ? `<span class="cloud-pill ${esc(c.sev)}" title="${esc(ruleTitle(c.flag))}">${esc(ruleTitle(c.flag))}</span> ` : '';
+  const names = [...(c.names || new Map([[c.call, 1]])).entries()];
+  const what = names.slice(0, 6).map(([k, n]) => esc(k) + (n > 1 ? ` ×${n}` : '')).join(', ') + (names.length > 6 ? ` +${names.length - 6} more` : '');
+  const n = c.n || 1;
+  return `<div class="fd cloud-call${c.flag ? ' flagged' : ''}">${pill}<b>${what}</b> <span class="meta">${n > 1 ? n + ' calls · ' : esc(c.service) + ' · '}` +
+    `${c.denied ? `<span class="denied">${c.denied} denied</span> · ` : c.error ? `<span class="denied">${esc(c.error)}</span> · ` : ''}` +
+    `${esc(utcTxt(c.ts))}${n > 1 && c.last !== c.ts ? ' to ' + esc(utcTxt(c.last).slice(11)) : ''} UTC<br>${esc(c.who)}` +
+    `${c.ip ? ' · from ' + esc(c.ip) : ''}${c.about ? ' · <i>names this instance or uses its role</i>' : ''}</span></div>`;
+}
+function cloudSection(id) {
+  if (!CLOUD) return '';
+  const card = cloudOf(id);
+  if (CLOUD.standins) return standinSection(id);
+  if (!card) return '';
+  const calls = card.calls || [];
+  return `<section class="cloud-section"><h3>Cloud activity <span class="cloud-tag">AWS</span></h3>` +
+    `<p class="direction-note">${card.events.toLocaleString()} API call(s) from this address` +
+    (card.instances.length ? `; EC2 instance ${card.instances.map(esc).join(', ')}` : '') +
+    (card.about ? `; ${card.about} call(s) by others naming the instance or using its role` : '') +
+    (card.identities.length ? `. Identities: ${card.identities.map(esc).join(', ')}` : '') + '.</p>' +
+    (card.flagged ? `<p class="cloud-warn">${card.flagged} flagged call(s). Flagged calls are leads to check, not proof.</p>` : '') +
+    groupCalls(calls).slice(0, 25).map(awsCallRow).join('') +
+    `<p style="margin:8px 0 0"><button type="button" data-aws-open="1">AWS account activity</button></p></section>`;
+}
+// CloudTrail only: an identity's or a resource's card
+function standinSection(id) {
+  const idn = (CLOUD.identities || []).find(x => x.id === id), res = (CLOUD.resources || []).find(x => x.id === id);
+  const row = idn || res; if (!row) return '';
+  const fl = (CLOUD.flagged || []).filter(f => idn ? f.identity === id : (f.detail || '').includes(id));
+  const list = (title, items) => items.length ? `<div class="meta"><b>${title}</b> ${items.map(([k, n]) => `${esc(k)} (${n})`).join(', ')}</div>` : '';
+  return `<section class="cloud-section"><h3>${idn ? 'AWS identity' : esc(res.kind)} <span class="cloud-tag">AWS</span></h3>` +
+    `<p class="direction-note">${row.events.toLocaleString()} call(s), ${row.denied} denied, ${(row.first || '').slice(0, 16).replace('T', ' ')} to ${(row.last || '').slice(0, 16).replace('T', ' ')} UTC.` +
+    (idn ? ` Type ${esc(idn.type || 'unknown')}.` : res.host ? ` Instance at ${esc(res.host)}.` : '') + '</p>' +
+    list('From', row.ips) + list('Access keys', row.keys) + list(idn ? 'Calls' : 'Calls on it', row.calls) + (res ? list('By', row.identities) : '') +
+    list('User agents', row.user_agents) +
+    (fl.length ? `<h3>Flagged calls</h3>` + fl.slice(0, 20).map(f => awsFlagRow(f)).join('') : '') + '</section>';
+}
+function awsFlagRow(f) {
+  return `<div class="fd cloud-call flagged"><span class="cloud-pill ${esc(f.severity)}">${esc(f.title)}</span> <b>${esc(f.event)}</b>` +
+    `<span class="meta"> ${esc(f.source.replace('.amazonaws.com', ''))}${f.error ? ` · <span class="denied">${esc(f.error)}</span>` : ''}` +
+    `<br>${esc((f.ts || '').replace('T', ' ').replace('Z', ' UTC'))} · ${esc(f.identity)}${f.ip || f.caller ? ' · from ' + esc(f.ip || f.caller) : ''}` +
+    `${f.key ? ' · key ' + esc(f.key) : ''}${f.detail ? '<br>' + esc(f.detail) : ''}<br><i>${esc(f.technique)}</i></span></div>`;
+}
+// the account's own card: flagged calls, callers, identities and keys
+function renderAwsPanel() {
+  const p = $('panel'), cl = CLOUD.callers || [];
+  const counts = Object.entries(CLOUD.rule_counts || {}).sort((a, b) => b[1] - a[1]);
+  const callerRow = c => `<div class="fd"><b>${c.where === 'inside' && D.focus[c.ip] ? `<button type="button" class="linkish" data-go="${esc(c.ip)}">${esc(c.name)}</button>` : esc(c.name)}</b>` +
+    ` <span class="meta">${esc(c.where)} · ${c.events} call(s) · ${c.denied} denied${c.flagged ? ` · <span style="color:${FLAG_COL}">${c.flagged} flagged</span>` : ''}` +
+    `${c.flows_near ? ` · ${c.flows_near} flow(s) near these calls` : ''}<br>${(c.identities || []).slice(0, 3).map(x => esc(x[0])).join(', ')}</span></div>`;
+  p.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><div><h2>${esc(CLOUD.label)}</h2>` +
+    `<div class="ipline">CloudTrail · ${esc((CLOUD.window[0] || '').slice(0, 16).replace('T', ' '))} to ${esc((CLOUD.window[1] || '').slice(0, 16).replace('T', ' '))} UTC</div></div>` +
+    `<span class="cloud-tag big">AWS</span></div>` +
+    `<div class="stats"><div class="stat red"><b>${awsFlagged}</b><span>flagged calls</span></div>` +
+    `<div class="stat pink"><b>${CLOUD.events.toLocaleString()}</b><span>API calls · ${CLOUD.denied.toLocaleString()} denied</span></div></div>` +
+    (counts.length ? `<p class="cloud-pills">${counts.map(([r, n]) => `<span class="cloud-pill ${esc((CLOUD.rules[r] || {}).severity)}">${esc(ruleTitle(r))} ×${n}</span>`).join(' ')}</p>` : '') +
+    (document.getElementById('investigate-view') ? `<p style="margin:10px 0 0"><button type="button" id="btn-investigate-aws">Investigate from here</button></p>` : '') +
+    `<h3>Flagged calls</h3>` + ((CLOUD.flagged || []).slice(0, 40).map(awsFlagRow).join('') || '<div class="fd">None.</div>') +
+    `<h3>Caller addresses</h3>` + cl.slice(0, 30).map(callerRow).join('') +
+    `<h3>Identities</h3>` + (CLOUD.identities || []).slice(0, 15).map(x => `<div class="fd"><b>${esc(x.id)}</b> <span class="meta">${esc(x.type)} · ${x.events} call(s)` +
+      `${x.flagged ? ` · <span style="color:${FLAG_COL}">${x.flagged} flagged</span>` : ''}<br>from ${(x.ips || []).slice(0, 4).map(i => esc(i[0])).join(', ') || '–'}</span></div>`).join('') +
+    `<div class="note">Flagged calls are leads to check, not proof: an administrator creating an access key is routine; the same call from an unknown outside address is not.</div>`;
+  p.hidden = false; p.scrollTop = 0;
+  const inv = $('btn-investigate-aws'); if (inv) inv.onclick = () => { if (window.VFInvestigate) window.VFInvestigate.open('aws:account'); };
+}
+(D.internet || []).slice(0, 60).forEach((e, i) => {
   const id = 'inet:' + e.ip;
   const n = {d: {id: e.ip, name: '', scanned: false, sev: ''}, id, x: ring.cx, y: ring.cy, z: ring.z + 400, tx: 0, ty: 0, tz: 0,
     ox: ring.cx, oy: ring.cy, oz: ring.z + (i % 3) * 26, hash: hash01(e.ip),
@@ -446,6 +636,7 @@ function focus(id, push = true, then) {
     if (p.in_tries) edges.push(mkEdge(n, center, c, none ? p.in_tries : p.in, none || !p.in, 'in', p, !!p.out_tries, sm));
   });
   h2.map(n => n.info).forEach(p => edges.push(mkEdge(nodes.get(p.via), nodes.get(p.ip), BAND[p.band], 2, true, 'hop2', p)));
+  awsFocus(id, center, keep);
   // camera: fit the focus constellation
   let minX = -60, maxX = 60, minY = -60, maxY = 60;
   keep.forEach(k => { const n = nodes.get(k); minX = Math.min(minX, n.tx); maxX = Math.max(maxX, n.tx); minY = Math.min(minY, n.ty); maxY = Math.max(maxY, n.ty); });
@@ -481,6 +672,7 @@ function overview() {
   nodes.forEach(n => { if (n.ext || n.domain) n.ta = 0; else { n.ta = restAlpha(n); n.tx = n.ox; n.ty = n.oy; n.tz = n.oz; n.tr = n.r; } });
   showInet(!!R3);
   edges = [];
+  placeAws();
   fitOverview();
   $('panel').hidden = true;
   renderList(); updateAbout();
@@ -488,7 +680,7 @@ function overview() {
 function fitOverview() {
   cam.tuy = 0;
   let minX = 0, maxX = 0, minY = 0, maxY = 0;
-  nodes.forEach(n => { if (!n.ext && !n.domain) { minX = Math.min(minX, n.ox); maxX = Math.max(maxX, n.ox); minY = Math.min(minY, n.oy); maxY = Math.max(maxY, n.oy); } });
+  nodes.forEach(n => { if ((!n.ext && !n.domain) || (n.aws && !R3)) { minX = Math.min(minX, n.ox); maxX = Math.max(maxX, n.ox); minY = Math.min(minY, n.oy); maxY = Math.max(maxY, n.oy); } });
   // all-networks map: the rings round the reports and networks too, not only their hosts
   for (const o of [...islands, ...nets]) if (o) { minX = Math.min(minX, o.x - o.r); maxX = Math.max(maxX, o.x + o.r); minY = Math.min(minY, o.y - o.r); maxY = Math.max(maxY, o.y + o.r); }
   const railW = railWidth();
@@ -617,6 +809,7 @@ function frame(now) {
     }
   });
   ctx.globalAlpha = 1;
+  awsLines2d(T);
   // nodes
   const order = [...nodes.values()].filter(n => n.a > 0.02).sort((a, b) => a.a - b.a);
   order.forEach(n => drawNode(n, T));
@@ -805,6 +998,7 @@ function drawNode(n, T) {
   if (!(x > -80 && y > -80 && x < W + 80 && y < H + 80)) return;
   const sel = state.focus === n.id, hov = state.hover === n, gl = !!R3;
   ctx.globalAlpha = n.a;
+  if (n.aws) { drawAws(n, x, y, r); if (hov) { ctx.strokeStyle = LIGHT ? '#1b1c1e' : '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r + 10, 0, 7); ctx.stroke(); } ctx.globalAlpha = 1; return; }
   ctx.shadowColor = n.color; ctx.shadowBlur = (sel ? 30 : hov ? 22 : 12);
   if (gl) {
     ctx.shadowBlur = 0;
@@ -845,6 +1039,11 @@ function drawNode(n, T) {
     ctx.strokeStyle = C('#2ee6d6'); ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(x, y, r + gap, 0, 7); ctx.stroke();
   }
   if (hov && !sel) { ctx.strokeStyle = LIGHT ? '#1b1c1e' : '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 7); ctx.stroke(); }
+  if (n.d.cloud && !n.ext && (sel || hov || sc > 0.3 || state.mode === 'focus' || n.d.cloud[1])) {   // AWS API caller: a small cloud badge
+    const bx = x + r * 0.8 + 3, by = y - r * 0.8 - 3, bad = n.d.cloud[1] > 0;
+    ctx.fillStyle = bad ? FLAG_COL : AWS_COL; ctx.strokeStyle = LABEL_HALO; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(bx - 3, by + 1, 3.2, 0, 7); ctx.arc(bx + 1, by - 1.5, 4, 0, 7); ctx.arc(bx + 4.5, by + 1, 3, 0, 7); ctx.fill();
+  }
   // labels
   const show = state.labels && (sel || hov || (n.inet ? n.labelled && n.a > 0.5 && (!R3 || !!n.lab) :
     state.mode === 'focus' ? n.a > 0.5 && !n.small : (n.d.observed && (sc > 0.55 || (n.d.pri === 'P1' && (!R3 || fewP1 || n.d.ev))))));
@@ -863,7 +1062,7 @@ function drawNode(n, T) {
     if (tight && n.info && n.info.band && side === 'left') {
       const nw = ctx.measureText(name).width;
       ctx.font = '600 10.5px ui-monospace,Menlo,monospace'; ctx.fillStyle = BAND[n.info.band];
-      const t = n.info.band === 'None' ? 'NO SESSION' : (n.info.p * 100).toFixed(0) + '% ' + n.info.band.toUpperCase();
+      const t = n.info.tag != null ? n.info.tag : n.info.band === 'None' ? 'NO SESSION' : (n.info.p * 100).toFixed(0) + '% ' + n.info.band.toUpperCase();
       ctx.strokeText(t, lx + nw + 8, ly); ctx.fillText(t, lx + nw + 8, ly);
     } else if ((sel || state.mode === 'focus') && !n.ext && n.d.name) {
       ctx.font = '10.5px ui-monospace,Menlo,monospace'; ctx.fillStyle = C('#7f95b3');
@@ -871,7 +1070,7 @@ function drawNode(n, T) {
     }
     if (state.mode === 'focus' && n.info && n.info.band && !sel && !tight) {
       ctx.font = '600 10.5px ui-monospace,Menlo,monospace'; ctx.fillStyle = BAND[n.info.band];
-      const t = n.info.band === 'None' ? 'NO SESSION' : (n.info.p * 100).toFixed(0) + '% ' + n.info.band.toUpperCase();
+      const t = n.info.tag != null ? n.info.tag : n.info.band === 'None' ? 'NO SESSION' : (n.info.p * 100).toFixed(0) + '% ' + n.info.band.toUpperCase();
       ctx.strokeText(t, lx, ly + 26); ctx.fillText(t, lx, ly + 26);
     }
   }
@@ -890,12 +1089,14 @@ function sideTitles() {
   const more = (n, drawn, listed) => COMBINED ? (n > drawn ? `  (+${n - drawn} in its report's Explorer)` : '') :
     (listed > drawn ? `  (+${listed - drawn} in panel)` : '') + (n > listed ? `  (+${n - listed} not in this page)` : '');
   ctx.textAlign = 'right';
-  const lt = `◀ NORTH / SOUTH · ${F.attackers_total} OUTSIDE ADDRESS${F.attackers_total === 1 ? '' : 'ES'}${more(F.attackers_total, Math.min(SIDE_MAX, F.attackers.length), F.attackers.length)}`;
+  const std = CLOUD && CLOUD.standins;
+  const lt = std ? `◀ ${F.attackers_total} CALLER ADDRESS${F.attackers_total === 1 ? '' : 'ES'}` : `◀ NORTH / SOUTH · ${F.attackers_total} OUTSIDE ADDRESS${F.attackers_total === 1 ? '' : 'ES'}${more(F.attackers_total, Math.min(SIDE_MAX, F.attackers.length), F.attackers.length)}`;
   const minL = (W > 900 ? 290 : 10) + ctx.measureText(lt).width;
   const lxe = Math.max(lx, minL);
   ctx.fillText(lt, lxe, Math.max(90, ly));
   ctx.textAlign = 'left';
-  ctx.fillText(`EAST / WEST · ${F.peers_total} INTERNAL HOST${F.peers_total === 1 ? '' : 'S'}${more(F.peers_total, Math.min(SIDE_MAX, F.peers.length), F.peers.length)} ▶`, Math.max(rx, lxe + 28), Math.max(90, ly));
+  ctx.fillText(std ? `${F.peers_total} ${F.attackers_total || !F.peers_total ? 'RESOURCE' : 'IDENTIT'}${F.attackers_total || !F.peers_total ? (F.peers_total === 1 ? '' : 'S') : (F.peers_total === 1 ? 'Y' : 'IES')} ▶` :
+    `EAST / WEST · ${F.peers_total} INTERNAL HOST${F.peers_total === 1 ? '' : 'S'}${more(F.peers_total, Math.min(SIDE_MAX, F.peers.length), F.peers.length)} ▶`, Math.max(rx, lxe + 28), Math.max(90, ly));
   ctx.globalAlpha = 1;
 }
 
@@ -930,7 +1131,7 @@ function set3d(on, remember) {
   if (remember) { try { localStorage.setItem(KEY3D, on ? '1' : '0'); } catch (_) {} }
   if (on && remember && state.motion) view.dist = 1.6;
   if (on && remember) homeView();   // entering 3D always starts on Low, slowly turning left
-  if (state.mode === 'focus') focus(state.focus, 'resize'); else { showInet(on); fitOverview(); }
+  if (state.mode === 'focus') focus(state.focus, 'resize'); else { showInet(on); placeAws(); fitOverview(); }
   if (!state.motion) snap();
 }
 const RGB = hex => window.VF3D.rgb(hex);
@@ -1035,6 +1236,7 @@ function overviewScene(L, T, cm, cs, cdz) {
       });
     });
   }
+  awsBeams3d(L, flows, cm);
   return flows;
 }
 function draw3d(now, dt, k) {
@@ -1049,7 +1251,7 @@ function draw3d(now, dt, k) {
   // the closer the camera is to the Low view, the higher the internet arc rides, so on Low it sits centred
   // in the space above the network instead of crowding it; from Tilted up to Top it stays where it was
   const lift = ring.R * 0.3 * Math.max(0, Math.min(1, (view.pitch - VIEWS.tilted) / (VIEWS.low - VIEWS.tilted)));
-  if (lift !== ring.lift) { const dz = lift - ring.lift; ring.lift = lift; ring.z += dz; inetNodes.forEach(n => { n.oz += dz; n.tz += dz; n.z += dz; }); }
+  if (lift !== ring.lift) { const dz = lift - ring.lift; ring.lift = lift; ring.z += dz; inetNodes.concat(awsNode && state.mode === 'overview' ? [awsNode] : []).forEach(n => { n.oz += dz; n.tz += dz; n.z += dz; }); }
   view.dist += (1 - view.dist) * (motion ? 1 - Math.pow(0.05, dt) : 1);
   view.cmix += ((focusing ? 0 : 1) - view.cmix) * k;
   // switching between orbit (overview) and front-on (focus) camera models: snap yaw so neither spins
@@ -1073,7 +1275,7 @@ function draw3d(now, dt, k) {
   // node bodies and halos
   const N = R3.nodes; N.begin();
   nodes.forEach(n => {
-    if (n.a < 0.01) return;
+    if (n.a < 0.01 || n.aws) return;
     const isSel = state.focus === n.id, hov = state.hover === n;
     let shape = 0, hollow = 0;
     if (n.domain) shape = 3; else if (n.ext) { shape = 1; hollow = n.info.kind === 'blocked' ? 1 : 0; } else if (!n.d.observed) shape = 2;
@@ -1115,10 +1317,10 @@ function draw3d(now, dt, k) {
     if (cn && cn.cloud) { ctx.font = '600 11px ui-monospace,Menlo,monospace'; ctx.fillStyle = CLOUD_COL;
       ctx.strokeText(netTag(cn), x, y + 1); ctx.fillText(netTag(cn), x, y + 1); }
     if (si && (sc > 0.25 || hov)) {
-      const bits = [`${si.hosts} host${si.hosts === 1 ? '' : 's'}`];
+      const bits = [nHosts(si.hosts)];
       if (si.p1) bits.push(`${si.p1} P1`);
       if (si.likely) bits.push(`${si.likely} likely`);
-      if (si.exposed) bits.push(`${si.exposed} exposed`);
+      if (si.exposed) bits.push(`${si.exposed} ${CLOUD && CLOUD.standins ? 'called from outside' : 'exposed'}`);
       if (si.drawn < si.hosts) bits.push(`${si.hosts - si.drawn} not drawn`);
       ctx.font = '10px ui-monospace,Menlo,monospace'; ctx.fillStyle = si.likely ? C('#ff8095') : si.p1 ? C('#ffb27a') : C('#7f95b3');
       const t = bits.join(' · ');
@@ -1131,11 +1333,11 @@ function draw3d(now, dt, k) {
     if (y > 70) {
       ctx.globalAlpha = 0.75 * cm; ctx.font = '600 11px ui-monospace,Menlo,monospace'; ctx.textAlign = 'center'; ctx.fillStyle = C('#2ee6d6');
       const tot = D.internet_total || inetNodes.length;
-      const title = `INTERNET · ${tot.toLocaleString()} OUTSIDE ADDRESS${tot === 1 ? '' : 'ES'}` + (tot > inetNodes.length ? ` · TOP ${inetNodes.length} SHOWN` : '');
+      const title = (CLOUD && CLOUD.standins ? `CALLER ADDRESSES · ${tot.toLocaleString()}` : `INTERNET · ${tot.toLocaleString()} OUTSIDE ADDRESS${tot === 1 ? '' : 'ES'}`) + (tot > inetNodes.length ? ` · TOP ${inetNodes.length} SHOWN` : '');
       ctx.fillText(title, x, Math.max(84, y - 18));
       // address names keep off the title and the space above it, so none sits over the title, away from its address
       inetTitle.push({...labelBox(x, Math.max(84, y - 18), ctx.measureText(title).width, 1), y0: -Infinity});
-      if (D.internet_out_total != null) {
+      if (D.internet_out_total != null && !(CLOUD && CLOUD.standins)) {
         ctx.font = '10px ui-monospace,Menlo,monospace'; ctx.fillStyle = C('#7f95b3');
         const a = `↓ ${D.internet_in_total.toLocaleString()} REACHED IN   `, b = `↑ ${D.internet_out_total.toLocaleString()} CONTACTED BY HOSTS`;
         const wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, x0 = x - (wa + wb) / 2;
@@ -1232,6 +1434,7 @@ cv.addEventListener('pointerup', e => {
     document.dispatchEvent(new CustomEvent('ioc:open', {detail: {id: n.id}}));
     return;
   }
+  if (n.aws) { renderAwsPanel(); return; }
   if (n.inet) {
     const key = 'ip:' + n.d.id;
     if (iocIds.has(key)) document.dispatchEvent(new CustomEvent('ioc:open', {detail: {id: key}}));
@@ -1288,10 +1491,10 @@ function subnetTip(c, x, y) {
   const out = subLinks.filter(l => l.a === c || l.b === c).sort((a, b) => b.w - a.w).slice(0, 3)
     .map(l => `${esc(shown((l.a === c ? l.b : l.a).subnet))} · ${l.w.toLocaleString()} sessions` + (l.lw ? ` (${l.lw.toLocaleString()} admin/lateral)` : ''));
   const cn = subnetNet(c.subnet);
-  placeTip(`<b>${esc(shown(c.subnet))}</b> <span class="m">subnet${cn ? ' · ' + esc(netTag(cn)) : ''}</span><br>${si.hosts} host(s)` +
+  placeTip(`<b>${esc(shown(c.subnet))}</b> <span class="m">${CLOUD && CLOUD.standins ? 'group' : 'subnet'}${cn ? ' · ' + esc(netTag(cn)) : ''}</span><br>${nHosts(si.hosts)}` +
     (si.drawn < si.hosts ? `, ${si.hosts - si.drawn} not drawn` : '') +
     (telemetryOnly ? '' : `<br>${si.p1 || 0} P1 · ${si.likely || 0} likely exploitation · ${si.lead || 0} lead`) +
-    `<br>${si.exposed || 0} exposed to outside addresses` + (si.alert_hosts ? `, ${si.alert_hosts} with IPS alerts` : '') +
+    `<br>${si.exposed || 0} ${CLOUD && CLOUD.standins ? 'called from outside addresses' : 'exposed to outside addresses'}` + (si.alert_hosts ? `, ${si.alert_hosts} with IPS alerts` : '') +
     (out.length ? `<br><span class="m">Busiest links to other subnets:<br>${out.join('<br>')}</span>` : '') +
     '<br><span class="m">Click to zoom in</span>', x, y);
 }
@@ -1299,7 +1502,8 @@ function tip(n, x, y) {
   const el = $('tip');
   if (!n) { el.hidden = true; return; }
   let h;
-  if (n.inet) {
+  if (n.aws) { h = awsTip(); }
+  else if (n.inet) {
     const e = n.info, more = e.hosts_total - e.targets.length;
     const arrow = t => ({in: '←', out: '→', both: '⇄'})[beamDir(t)];
     h = `<b>${esc(e.ip)}</b> <span class="m">outside address</span><br>${esc(KIND_TXT[e.kind])}` +
@@ -1309,6 +1513,7 @@ function tip(n, x, y) {
       '<br>' + e.targets.slice(0, 5).map(t => `${esc(shown(t[0]))}${COMBINED ? ` <span class="m">(${esc(netLabel(nodes.get(t[0]) && nodes.get(t[0]).d))})</span>` : ''} ${arrow(t)} <span style="color:${KIND[t[1]]}">${esc(KIND_TXT[t[1]])}</span>` +
         (beamDir(t) === 'both' && t[1] !== 'outbound' ? ` <span style="color:${RETURN}">+ host connected out</span>` : '')).join('<br>') +
       (more > 0 ? `<br><span class="m">+${more} more host(s)</span>` : '') +
+      (callerOf(e.ip) ? `<br><span style="color:${callerOf(e.ip).flagged ? FLAG_COL : AWS_COL}">Called the AWS API ${callerOf(e.ip).events}×` + (callerOf(e.ip).flagged ? `, ${callerOf(e.ip).flagged} flagged` : '') + '</span>' : '') +
       (iocIds.has('ip:' + e.ip) ? '<br><span style="color:' + C('#2ee6d6') + '">Click for IOC details</span>' : '<br><span class="m">Click to focus its top target</span>');
   } else if (n.domain) {
     const observed = n.info.observed && n.info.observed['dns event'];
@@ -1325,6 +1530,7 @@ function tip(n, x, y) {
       (a.alerts || a.alerts_blocked ? `<br>IPS: ${a.alerts} not blocked, ${a.alerts_blocked} blocked` : '') +
       (a.signatures.length ? `<br><span class="m">${esc(a.signatures.join('; '))}</span>` : '') +
       (a.returned && a.dir === 'both' ? '<br><span style="color:' + C('#b98cff') + '">The host also connected out to this address (lead)</span>' : '') +
+      (callerOf(a.ip) ? `<br><span style="color:${callerOf(a.ip).flagged ? FLAG_COL : AWS_COL}">Also called the AWS API ${callerOf(a.ip).events}×` + (callerOf(a.ip).flagged ? `, ${callerOf(a.ip).flagged} flagged` : '') + ` as ${esc(((callerOf(a.ip).identities || [])[0] || [''])[0])}</span>` : '') +
       (iocIds.has('ip:' + a.ip) ? '<br><span style="color:' + C('#2ee6d6') + '">Click for IOC details</span>' : '');
   } else {
     const d = n.d, info = state.mode === 'focus' && n.info && n.id !== state.focus ? n.info : null;
@@ -1338,6 +1544,7 @@ function tip(n, x, y) {
       (COMBINED && (d.sh || []).length ? `<br>Also in other reports: ${d.sh.slice(0, 3).map(j => esc(ITEMS[j].label)).join(', ')}` +
         (d.sh.length > 3 ? ` and ${d.sh.length - 3} more` : '') : '') +
       (COMBINED && iocCounts[d.id] ? `<br><span style="color:#2ee6d6">${iocCounts[d.id]} IOC match${iocCounts[d.id] === 1 ? '' : 'es'}</span>` : '') +
+      (d.cloud ? `<br><span style="color:${d.cloud[1] ? FLAG_COL : AWS_COL}">AWS: ${d.cloud[0]} API call(s)${d.cloud[1] ? `, ${d.cloud[1]} flagged` : ''}</span>` : '') +
       (D.focus[n.id] && n.id !== state.focus ? '<br><span class="m">Click to focus</span>' : '');
   }
   el.innerHTML = h; el.hidden = false;
@@ -1493,8 +1700,10 @@ function renderRows(rows, q) {
   const iocHint = iocCount ? `<span class="ioc-host-badge" title="${iocCount} exact IOC match${iocCount === 1 ? '' : 'es'}; review the source and traffic" aria-label="${iocCount} IOC match${iocCount === 1 ? '' : 'es'}">IOC ${iocCount}</span>` : '';
     return `<div class="hrow${id === state.focus ? ' on' : ''}" role="listitem" tabindex="0" data-id="${esc(id)}">` +
       (telemetryOnly ? '' : `<span class="pill ${esc(d.pri)}">${esc(d.pri)}</span>`) + `<span class="nm">${esc(d.name ? d.name.split('.')[0] : shown(id))} ${iocHint}` +
+      (d.cloud ? ` <span class="cloud-badge${d.cloud[1] ? ' flagged' : ''}" title="${d.cloud[0]} AWS API call(s)${d.cloud[1] ? `, ${d.cloud[1]} flagged` : ''}">API${d.cloud[1] ? ' ' + d.cloud[1] + ' FLAGGED' : ''}</span>` : '') +
       (netOf(d) && netOf(d).cloud ? ` <span class="net-badge${netOf(d).cloud ? ' cloud' : ''}" title="${esc(netOf(d).name)}">${esc(netOf(d).cloud ? netOf(d).type.toUpperCase() : netOf(d).name)}</span>` : '') +
-      `<br><span class="ip">${esc(shown(id))} · ${F.attackers_total} N/S · ${F.peers_total} E/W</span>` +
+      (CLOUD && CLOUD.standins ? `<br><span class="ip">${F.attackers_total} caller${F.attackers_total === 1 ? '' : 's'} · ${F.peers_total} linked</span>` :
+      `<br><span class="ip">${esc(shown(id))} · ${F.attackers_total} N/S · ${F.peers_total} E/W</span>`) +
       (trafficHit.has(id) ? (h => `<br><span class="via" title="Found by ${h.k === 'atk' ? 'an outside address' : 'an internal peer'} it exchanged traffic with">` +
         `↔ ${h.k === 'atk' ? 'N/S' : 'E/W'} ${esc(h.ip)}${h.more ? ' +' + h.more : ''}</span>`)(trafficHit.get(id)) : '') + '</span>' +
       (d.ev ? `<span class="tag ${d.ev}">${d.ev === 'likely' ? 'LIKELY' : 'LEAD'}</span>` : '') + '</div>';
@@ -1520,7 +1729,7 @@ function renderRows(rows, q) {
       `<div class="hghead" role="button" tabindex="0" aria-expanded="${open}" data-net="${esc(k)}">` +
       `<span class="chev" aria-hidden="true">▸</span><span class="hgname">${esc(label)}` +
       (net ? ` <span class="net-badge${net.cloud ? ' cloud' : ''}" title="${esc(net.name)}">${esc(net.cloud ? net.type.toUpperCase() : net.name)}</span>` : '') + `</span>` +
-      `<span class="hgcount">${ids.length} host${ids.length === 1 ? '' : 's'}` +
+      `<span class="hgcount">${nHosts(ids.length)}` +
       (!COMBINED && PROBED[k] ? ` · <span title="Addresses in this subnet that were probed and never answered; not counted as hosts">${PROBED[k]} probed, no answer</span>` : '') +
       (!telemetryOnly && p1 ? ` · <b class="p1">${p1} P1</b>` : '') + (likely ? ` · <b class="lk">${likely} likely</b>` : '') +
       (ioc ? ` · <b class="ioc">${ioc} IOC</b>` : '') + `</span></div>` +
@@ -1785,14 +1994,17 @@ function renderPanel(id) {
       netOf(d) ? `<div class="ipline net-line${netOf(d).cloud ? ' cloud' : ''}">${esc(netTag(netOf(d)))} · ${esc(netOf(d).cidr)}</div>` : '') + `</div>` +
     `<div style="text-align:right">${telemetryOnly ? '<span class="pill">UNKNOWN</span><div class="ipline">No vulnerability data</div>' : `<span class="pill ${esc(d.pri)}">${esc(d.pri)}</span><div class="ipline">score ${d.score}</div>`}` +
     (d.ev ? `<span class="tag ${d.ev}">${d.ev === 'likely' ? 'LIKELY EXPLOITATION' : 'LEAD'}</span>` : '') + `</div></div>` +
+    (CLOUD && CLOUD.standins ? `<div class="stats"><div class="stat red"><b>${F.attackers_total}</b><span>caller address(es)${nAlert ? `, ${nAlert} with flagged calls` : ''}</span></div>` +
+      `<div class="stat pink"><b>${F.peers_total}</b><span>${F.attackers_total || !F.peers_total ? 'resources it touched' : 'identities that touched it'}</span></div></div>` :
     `<div class="stats"><div class="stat red"><b>${F.attackers_total}</b><span>outside addresses (N/S)${nAlert ? `, ${nAlert} with IPS alerts` : ''}</span></div>` +
-    `<div class="stat pink"><b>${F.peers_total}</b><span>internal hosts (E/W)${telemetryOnly ? '' : ` · ${F.blast.high} high, ${F.blast.medium} med`}</span></div></div>` +
+    `<div class="stat pink"><b>${F.peers_total}</b><span>internal hosts (E/W)${telemetryOnly ? '' : ` · ${F.blast.high} high, ${F.blast.medium} med`}</span></div></div>`) +
     (F.probed_only ? `<p class="direction-note">Also probed ${F.probed_only.toLocaleString()} internal address${F.probed_only === 1 ? '' : 'es'} that never answered (not counted as hosts)${F.probed_blocked ? `; a firewall blocked the traffic to ${F.probed_blocked.toLocaleString()} of them` : ''}: ` +
       (F.probed_ranges || []).map(([sn, n]) => `${esc(sn)} (${n})`).join(', ') +
       (F.probed_ranges_total > (F.probed_ranges || []).length ? ` and ${F.probed_ranges_total - F.probed_ranges.length} more range${F.probed_ranges_total - F.probed_ranges.length === 1 ? '' : 's'}` : '') + `.</p>` : '') +
     (state.history.length ? `<p style="margin:10px 0 0"><button id="btn-back">← Back to ${esc(shown(state.history[state.history.length - 1]))}</button></p>` : '') +
     (document.getElementById('investigate-view') ? `<p style="margin:10px 0 0"><button type="button" id="btn-investigate-host" title="Follow this host's links as an investigation graph (N)">Investigate from here</button></p>` : '') +
     (COMBINED ? sharedSection(id, d) : '') +
+    cloudSection(id) +
     `<p class="direction-note">Recorded direction: source/originator → destination/responder. Ports are source → destination; ? means the log did not provide a port. Logged application labels appear only when supplied.</p>` +
     ipSection('atk', 'North / south: outside addresses') +
     ipSection('peer', telemetryOnly ? 'East / west: observed internal connections' : 'East / west: internal hosts · blast radius if exploited') + hop2 +
@@ -1813,6 +2025,7 @@ function renderPanel(id) {
 }
 $('panel').addEventListener('click', e => {
   const go = e.target.closest('[data-go]'); if (go) { focus(go.dataset.go); return; }
+  if (e.target.closest('[data-aws-open]')) { renderAwsPanel(); return; }
   const expand = e.target.closest('[data-ip-expand]');
   if (expand) { panelLists[expand.dataset.ipExpand].expanded = true; renderIpList(expand.dataset.ipExpand); return; }
   const collapse = e.target.closest('[data-ip-collapse]');
@@ -1879,6 +2092,11 @@ const ABOUT = telemetryOnly ? {
   '3d': 'Each platform is a subnet and each pillar a host; <b>taller</b> means a higher risk score. Outside addresses sit on the arc above: <b>beams down</b> reach a host, <b>violet beams up</b> are hosts calling out. Click a host for detail.',
   focus: h => `<b>${esc(h)}</b> in the middle. <b>Left:</b> outside addresses that touched it (north/south). <b>Right:</b> internal hosts it can reach, colored by how likely a compromise could spread there (east/west). Esc or ← All hosts goes back.`,
 };
+if (CLOUD && CLOUD.standins) {
+  ABOUT.flat = 'CloudTrail only: each dot is an AWS identity (user, role, root) or a resource it touched (bucket, secret, instance, security group), grouped by kind and coloured by its worst flagged call. Lines join an identity to the resources it used. Click one for its calls.';
+  ABOUT['3d'] = 'CloudTrail only: platforms group AWS identities and the resources they touched; a <b>dashed ring</b> marks one with flagged calls. The addresses that made the calls sit on the arc above, with <b>beams down</b> to the identities they used; <b>red beams</b> run to the AWS account from addresses with flagged calls. Click one for its calls.';
+  ABOUT.focus = h => `<b>${esc(h)}</b> in the middle. <b>Left:</b> the addresses that made its calls. <b>Right:</b> the resources it touched (or, for a resource, who touched it). Flagged calls are leads to check, not proof. Esc or ← All hosts goes back.`;
+}
 if (COMBINED) {
   ABOUT.flat = 'Each dashed ring is one compared report\'s network, its subnets and hosts drawn as in its own Explorer; ' +
     'reports from the same network sit together inside a solid ring with the network\'s name. ' +
@@ -1983,6 +2201,9 @@ if (COMBINED) {
     `${C.drawn.toLocaleString()}${C.drawn < C.hosts ? ' of ' + C.hosts.toLocaleString() : ''} hosts · ` +
     `${nI} shared IOC${nI === 1 ? '' : 's'} · ${nV} shared vulnerabilit${nV === 1 ? 'y' : 'ies'}` +
     (w[0] ? ` · ${w[0].slice(0, 10)} → ${(w[1] || '').slice(0, 10)}` : '');
+} else if (CLOUD && CLOUD.standins) {
+  $('subtitle').textContent = `CloudTrail only · ${CLOUD.events.toLocaleString()} API calls · ${awsFlagged} flagged · ${c.hosts} identities and resources` +
+    (CLOUD.window[0] ? ` · ${CLOUD.window[0].slice(0, 10)} → ${(CLOUD.window[1] || '').slice(0, 10)}` : '');
 } else $('subtitle').textContent = (telemetryOnly ? `${c.hosts} observed hosts · no vulnerability data · ${c.flows.toLocaleString()} sessions · ${c.alerts} IPS alerts` : `${c.hosts} scanned hosts · ${c.flows.toLocaleString()} sessions · ${c.p1} P1 · ${c.alerts} IPS alerts`) +
   (w[0] ? ` · ${w[0].slice(0, 10)} → ${(w[1] || '').slice(0, 10)}` : '');
 

@@ -100,6 +100,7 @@ failing step's log is one click away under **Details**.
 | `test_native_readers.py` | The native DuckDB readers give exactly what the Python parsers give, including on damaged files |
 | `test_results_schema.py` | Every analysis fits the declared `results.json` shape, the published schema matches the code, a broken saved file is refused |
 | `test_vpcflow.py`, `test_zeek_underscore_ids.py` | AWS VPC Flow Logs delivery shapes and request/reply joining; Zeek JSON with `id_orig_h` names |
+| `test_cloudtrail.py` | AWS CloudTrail delivery shapes and identities, the risky-call rules, bursts, linking callers to hosts and flow logs, Explorer data with flow logs and CloudTrail alone, the report section |
 | `test_pcap.py`, `test_filebeat.py` | Packet capture conversion; Filebeat CSV/NDJSON back to Zeek |
 | `test_capture_accuracy.py` | Mid-stream sessions, answered pings, broadcasts, capture loss, Zui/Brim exports, Suricata mid-stream flows |
 | `test_explore.py`, `test_visual.py` | Explorer data, drawing limits, HTML output |

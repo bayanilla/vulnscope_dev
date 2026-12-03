@@ -4,13 +4,14 @@ from __future__ import annotations
 import gzip
 import os
 
-from . import filebeat, generic, nessus, paloalto, suricata, vpcflow, zeek
+from . import cloudtrail, filebeat, generic, nessus, paloalto, suricata, vpcflow, zeek
 
 FORMATS = {
     "zeek": ("flows", zeek.parse),
     "filebeat_zeek": ("flows", filebeat.parse),
     "paloalto": ("flows", paloalto.parse),
     "aws_vpcflow": ("flows", vpcflow.parse),
+    "aws_cloudtrail": ("cloud", cloudtrail.parse),
     "suricata": ("flows", suricata.parse),
     "generic": ("flows", generic.parse),
     "nessus": ("findings", nessus.parse_xml),
@@ -30,6 +31,8 @@ def detect(path: str) -> str:
     low = first.lower()
     if "NessusClientData" in head:
         return "nessus"
+    if cloudtrail.looks_like(head, first):
+        return "aws_cloudtrail"
     if filebeat.looks_like(head, first):
         return "filebeat_zeek"
     if vpcflow.looks_like(head, first):

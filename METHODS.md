@@ -35,6 +35,7 @@ skipped. Zeek and Palo Alto files can be plain or `.gz`.
 | Telemetry + alerts + context | Zui / Brim export (JSON array or JSON lines, plain or `.gz`) | Records tagged by `_path` are read like Zeek JSON (nested `id` objects, ISO times); brimcap's Suricata `alert` records become alerts. |
 | Telemetry + alerts | Suricata EVE JSON | `flow` events become sessions, `alert` events become alerts. A TCP flow Suricata joined mid-stream with a service port (below 1024) as the client and a high port as the server is turned round, as Zeek does, so a server's reply is not read as an inbound session. |
 | Telemetry | AWS VPC Flow Logs (plain or `.gz`, Parquet) | With a header line in any field order, the default version 2 format with no header, CloudWatch exports (`@message` CSV, NDJSON, export-to-S3 lines), Athena CSV, and local Parquet files. AWS logs each direction separately, per interface and capture window; the records of one session are joined (an idle gap over 15 minutes starts a new one) so a reply is not read as a new session and the reply's bytes count as received. The client is the side sending SYN (`tcp-flags`), else the side not on the service port. A session is completed when an accepted reply was logged (SYN-ACK, or more than one reply packet); a reply that is only a reset is *refused by the host*. Files with only one direction keep the old reading (ACCEPT = completed). `pkt-srcaddr`/`pkt-dstaddr` are preferred, so NAT gateway and EKS pod traffic keeps its real endpoints. `NODATA`/`SKIPDATA` records are counted. A custom format with no header line cannot be read. |
+| Cloud API calls | AWS CloudTrail (S3 delivery `.json.gz` with a `Records` array, a JSON array, JSON lines, one pretty-printed event, or the console's CSV download) | Read into its own table (`normalized/cloud_events`), not into sessions. Fields follow the CloudTrail record contents reference (eventVersion 1.11, read 2026-12-03): `eventTime`, `sourceIPAddress` (an address, a service name such as `ec2.amazonaws.com`, or `AWS Internal`), `userIdentity` (every documented type; Identity Center users by `onBehalfOf.userId`; a mistyped sign-in name AWS hides shows as *name hidden by AWS*), `accessKeyId`, `eventSource`, `eventName`, `awsRegion`, `userAgent`, `errorCode`, `vpcEndpointId`, and a short copy of the request and response. See [AWS CloudTrail](#aws-cloudtrail). |
 | Telemetry | Generic flow CSV / TSV / space-delimited | nfdump CSV, SIEM exports. Columns are matched by common names (`src_ip`, `sa`, `srcaddr`, ...). |
 | Telemetry + alerts + context | Zeek logs shipped by Filebeat / Elastic Agent: Kibana Discover CSV or NDJSON (`elasticdump`, `_search` hits, Filebeat file output), plain or `.gz` | Rows with `event.dataset: zeek.*` are turned back into Zeek records; other modules' rows are skipped. See below. |
 | Packets | `.pcap` / `.pcapng` (plain or `.gz`) | Converted with Zeek, then read as Zeek logs. See below. |
@@ -147,6 +148,43 @@ networks in the Explorer (dashed ring and label on the subnet, a badge on each h
 network filter appears above the host list. Reports add a Networks table and each host's network.
 The file is not read as telemetry; a malformed line stops the run with its line number. Without
 the file, output is unchanged.
+
+### AWS CloudTrail
+
+CloudTrail records are API calls, not network sessions, so they go to their own table and never add
+sessions or hosts to a run that has flow logs. Format detection looks for `eventSource` and
+`eventName` with `eventTime` or a `Records` array. Files are read as a stream; the order of records in
+S3 files is not guaranteed, so a rule that keeps one row per caller keeps the earliest call.
+
+Built-in rules (each a lead to check, not proof: the same call can be routine administration):
+
+| Rule | Severity | When |
+| --- | --- | --- |
+| Failed console sign-in | medium | `ConsoleLogin` with `responseElements.ConsoleLogin` = `Failure` or an error code |
+| Many failed console sign-ins from one address | high | 5 or more failed sign-ins from one address within 10 minutes |
+| Console sign-in without MFA | medium | A successful sign-in with `additionalEventData.MFAUsed` = `No` |
+| Root account used | high | A call by the `Root` identity that AWS did not make for it; one row per address per day, with a count |
+| New access key created | high | `CreateAccessKey` |
+| New IAM user or console password | medium | `CreateUser`, `CreateLoginProfile`, `UpdateLoginProfile` |
+| Administrator policy attached | high | `AdministratorAccess` or `"Action":"*"` attached or put on a user, group or role |
+| Firewall rule opened | medium, high if open to `0.0.0.0/0` or `::/0` | Security group rule added or changed; a network ACL entry only when it allows inbound traffic |
+| Logging or threat detection turned off | high for `StopLogging`, `DeleteTrail`, `DeleteDetector`; else medium | Trail, event selector, GuardDuty (`UpdateDetector` only when it disables), Security Hub, Config recorder, flow log and log group changes |
+| Secret read | medium | `GetSecretValue` or `BatchGetSecretValue` from an outside address (reads by workloads inside the network are routine) |
+| Bucket policy or public access changed | medium, high if deleted or open to everyone | Bucket policy or ACL changes and public access block changes |
+| Burst of denied calls | high | 20 denied calls, or 10 different denied calls (`AccessDenied`, `UnauthorizedOperation`, `Forbidden`, `VpceAccessDenied`, ...), from one caller within 10 minutes |
+| EC2 instance credentials used from another address | high | A role session named after an instance (`i-...`) calling from an address that is not that instance's; one row per address, with a count |
+
+Apart from sign-ins, a rule only counts calls that worked (no error code).
+
+A caller's address ties CloudTrail to the rest of the run. An inside address is the host with that
+address; an instance ID in a role session or a `RunInstances` response maps to its private address.
+An outside address is drawn on the Explorer's internet arc, and `flows_near` counts its flow-log
+sessions from 15 minutes before its first call to 15 minutes after its last. Calls made by AWS services (`sourceIPAddress` a service
+name or `AWS Internal`) are counted, but not flagged as outside callers.
+
+With CloudTrail and no network logs, the Explorer centres on the AWS account: identities (users,
+roles, root, services) and the resources they touched stand in for hosts, and caller addresses take
+the internet arc.
 
 ## Correlation and scoring
 
@@ -299,7 +337,8 @@ Compare reports reads finished report folders and changes none of them.
 | Article previews | 60 pages per run, 800 KB each |
 | Article briefs | 20 articles per run, 18,000 characters each |
 | Explorer | 2,000 hosts, 200 risky paths, 48 outside addresses in the 3D overview; 400 peers per side in focus |
-| Timeline | 20,000 flows, 200 alerts and 400 IOC lookups drawn |
+| Timeline | 20,000 flows, 200 alerts and 400 IOC lookups drawn; 300 flagged AWS calls on the Cloud API rail |
+| AWS CloudTrail | 1,000 flagged calls and 500 callers, identities, keys and resources each listed in `results.json` (all are counted); one event up to 8 MB |
 | Scanner detection | 100 address/port pairs with 70% failed sessions; 200 scanners listed in `results.json` |
 | Sensor warnings | Packet loss of 1% or more; fewer than 2% of sessions answered (at least 500 sessions) |
 

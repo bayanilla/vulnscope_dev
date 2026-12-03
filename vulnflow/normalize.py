@@ -10,7 +10,7 @@ from multiprocessing import get_context
 from . import resources
 from .errors import UserError
 from .parsers import FORMATS, detect, native
-from .schema import Finding, Flow, OTEvent, ParseStats, ThreatEvent, ZeekEvent
+from .schema import CloudEvent, Finding, Flow, OTEvent, ParseStats, ThreatEvent, ZeekEvent
 from .store import (DEFAULT_BATCH, DEFAULT_SKEW_SECONDS, SENSOR_RANK, EventSpool, FlowView,
                     PartWriter, Store)
 
@@ -28,6 +28,7 @@ class Dataset:
     threats: list[ThreatEvent] = field(default_factory=list)      # IPS/IDS alerts
     zeek_events: list[ZeekEvent] | EventSpool = field(default_factory=list)
     ot_events: list[OTEvent] | EventSpool = field(default_factory=list)
+    cloud_events: list[CloudEvent] | EventSpool = field(default_factory=list)   # AWS CloudTrail calls
     scanned_hosts: dict[str, dict] = field(default_factory=dict)   # ip -> {hostname, os}
     scanner_ips: set[str] = field(default_factory=set)   # the vulnerability scanner(s), from plugin 19506
     stats: list[ParseStats] = field(default_factory=list)
@@ -101,7 +102,7 @@ def _load(store, paths, overrides, skew_seconds, batch_size) -> Dataset:
         jobs.append((fid, path, fmt, store.dir, batch_size))
     raw_findings: list[Finding] = []
     threats: dict[tuple, ThreatEvent] = {}
-    counts = {"zeek_events": 0, "ot_events": 0}
+    counts = {"zeek_events": 0, "ot_events": 0, "cloud_events": 0}
     for stats, records, threat_list, part_counts, fatal in _parse_all(jobs, store.budget):
         if fatal:
             raise RuntimeError(fatal)       # out of memory or disk in a worker: resources.explain words it
@@ -113,6 +114,7 @@ def _load(store, paths, overrides, skew_seconds, batch_size) -> Dataset:
         ds.stats.append(stats)
     ds.zeek_events = store.events("zeek_events", ot=False, count=counts["zeek_events"])
     ds.ot_events = store.events("ot_events", ot=True, count=counts["ot_events"])
+    ds.cloud_events = store.events("cloud_events", ot=False, count=counts["cloud_events"])
 
     # Exact duplicates are removed; a session seen by two sensors (e.g. Zeek and the
     # firewall) is counted once. Both steps run in DuckDB over the Parquet batches.
@@ -235,6 +237,8 @@ def parse_file(job):
                     writer.add_flow(r, sensor)
                 elif isinstance(r, ThreatEvent):
                     alerts.append(r)
+                elif isinstance(r, CloudEvent):
+                    writer.add_cloud_event(r)
                 elif isinstance(r, ZeekEvent):
                     writer.add_event(r)              # OT events are Zeek events too (as before)
         except Exception as exc:  # a broken file should not sink the whole run

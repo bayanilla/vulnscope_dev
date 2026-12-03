@@ -75,6 +75,13 @@ class OTEvent(ZeekEvent):
     direction: str = "unknown"
 
 
+@dataclass(slots=True)
+class CloudEvent(ZeekEvent):
+    """A cloud control-plane API call (AWS CloudTrail): ``src_ip`` is the caller's address, empty when
+    an AWS service made the call; ``fields`` holds the identity, the call and its outcome
+    (parsers/cloudtrail.py lists them)."""
+
+
 @dataclass
 class Finding:
     """One vulnerability on one host/port, as reported by the scanner."""

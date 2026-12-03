@@ -6,6 +6,14 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **AWS CloudTrail.** CloudTrail files (S3 delivery `.json.gz`, JSON, JSON lines, the console CSV)
+  are read into their own table. Built-in rules flag risky calls (failed or no-MFA sign-ins, root use,
+  new keys and users, admin policies, opened firewall rules, logging turned off, secrets read from
+  outside, public buckets, bursts of denied calls, instance credentials used elsewhere). Callers are
+  tied to hosts and to flow logs by address and time. The Explorer adds an AWS account node, a cloud
+  badge and Cloud activity section on hosts, Investigate pivots (address, identity, access key, call,
+  resource) and a Cloud API rail in the Timeline; the reports add an AWS account activity section.
+  With CloudTrail alone, the Explorer shows the account: identities and resources stand in for hosts.
 - **Big reports open faster and in far less memory.** A host's long lists (outside addresses,
   internal peers, second hops) are now packed per host inside `explorer.html` and unpacked when
   the host is opened, not all at once when the page opens. On a 1 GB test set with 2,000 hosts the

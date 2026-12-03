@@ -543,6 +543,9 @@ def build(res: dict, ds, cfg: Config | None = None, cap: int | None | str = "set
         "start": (keep[0] if telemetry_only and keep else res["hosts"][0]["host"] if res["hosts"] else None),
         "timeline": timeline,
     }
+    if res.get("cloud"):
+        from .cloudtrail import explorer as cloud_explorer
+        cloud_explorer(data, res["cloud"])          # the AWS account node, host cards, CloudTrail-only view
     if atk_cut or peers_cut:
         # Some lists are cut: what the page needs from the full lists, and where they are
         data["lists"] = {"cap": cap, "file": bool(contacts)}

@@ -127,12 +127,18 @@ def _is_capture(path: str, overrides: dict[str, str]) -> bool:
 
 
 def _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache, networks=(), report=None):
-    if not ds.flows and not ds.threats:
+    if not ds.flows and not ds.threats and not ds.cloud_events:
         raise UserError("No network telemetry was provided (or none could be parsed). "
-                         "Add Zeek conn.log, Palo Alto traffic/threat logs, IDS alerts or a flow CSV.")
+                         "Add Zeek conn.log, Palo Alto traffic/threat logs, IDS alerts, a flow CSV "
+                         "or AWS CloudTrail logs.")
     archive, archive_stats = read_archives(archive_paths)
     ds.stats.extend(archive_stats)
     res = correlate(ds, cfg)
+    if ds.cloud_events:
+        from . import cloudtrail
+        res["cloud"] = cloudtrail.analyze(ds.cloud_events, cfg.internal_nets,
+                                          {h["host"] for h in res["hosts"]}, ds.flow_store())
+        # with CloudTrail only, explore.py draws identities and resources in place of hosts
     res["report"] = report or runname.clean("", "")
     if networks:
         _apply_networks(res, ds, networks)

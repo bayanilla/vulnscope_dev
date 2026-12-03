@@ -27,6 +27,13 @@ const N = D.nodes, X = T.ext, NN = N.length, MORE = T.more || [];
 const hostName = i => i < 0 ? X[-i - 1][0] : i < NN ? (short(N[i].name) || N[i].id) : MORE[i - NN][0];
 const subnetOf = i => i < NN ? N[i].subnet : MORE[i - NN][1];
 const isNode = i => i >= 0 && i < NN;
+// AWS CloudTrail calls the built-in rules flagged, on a "Cloud API" band under the tunnel (when CloudTrail was read)
+const CL = D.cloud, SEVC = {high: COL.crit, medium: COL.orange, low: COL.violet};
+const nodeIdx = new Map(N.map((n, i) => [n.id, i]));
+const CALLS = ((CL && CL.flagged) || []).map(f => ({f, h: (Date.parse(f.ts) - T0.getTime()) / 3600e3}))
+  .filter(c => c.h >= 0 && c.h <= HRS);
+const callHost = c => nodeIdx.has(c.f.ip) ? nodeIdx.get(c.f.ip) : -1;
+const callText = f => `${f.title}: ${f.event}${f.count > 1 ? ' ×' + f.count : ''} by ${f.identity || '?'} from ${f.ip || f.caller || '?'}`;
 const telemetryOnly = !D.vulnerability_data_available;
 // shared services (DNS, AD, proxy, file and print): hosts that more than 25 others talk to; traffic to them is expected
 const deg = new Map(); for (const [a, b] of D.links || []) { deg.set(a, (deg.get(a) || 0) + 1); deg.set(b, (deg.get(b) || 0) + 1); }
@@ -45,7 +52,7 @@ root.innerHTML = `<canvas id="tl-canvas" aria-label="Flows over time"></canvas><
   <span class="tl-qwrap"><button type="button" id="tl-about-toggle" aria-controls="tl-about" aria-expanded="false" aria-label="What am I looking at?" title="What am I looking at? (?)">?</button></span></header>
 <aside class="tl-side"><h3>Time window</h3><div class="tl-winbtns" role="group" aria-label="Window length">${WINS.map(w => `<button type="button" data-w="${w}">${w < 1 ? w * 60 + ' min' : w + ' h'}</button>`).join('')}</div>
   <input id="tl-scrub" type="range" min="0" step="any" aria-label="Window start"><div id="tl-win"></div><div id="tl-sample"></div></aside>
-<p id="tl-about" hidden>Time runs <b>left to right</b> along the tunnel. Each lane on the wall is a subnet and the <b>internet</b> is the outer band on top. Every flow is a <b>chord</b> drawn at the moment it happened, so you can read the order of events: first contact, the exploit alert, the callback out, and anything that repeats on a schedule. <b>Rings</b> are IPS alerts. Drag the window in the side panel to light up one stretch of time.</p>
+<p id="tl-about" hidden>Time runs <b>left to right</b> along the tunnel. Each lane on the wall is a subnet and the <b>internet</b> is the outer band on top. Every flow is a <b>chord</b> drawn at the moment it happened, so you can read the order of events: first contact, the exploit alert, the callback out, and anything that repeats on a schedule. <b>Rings</b> are IPS alerts.${CALLS.length ? ' <b>Diamonds</b> on the Cloud API rail under the tunnel are AWS calls the built-in rules flagged, with a stalk up to the host they came from when it is drawn here.' : ''} Drag the window in the side panel to light up one stretch of time.</p>
 <div class="tl-legend" id="tl-legend"></div>
 <div class="tl-cams" role="group" aria-label="Camera"><button type="button" data-p="angled" title="Angled view">Angled</button><button type="button" data-p="side" title="Side view">Side</button><button type="button" data-p="down" title="Look down the tunnel">Down the tunnel</button><button type="button" data-p="above" title="Top-down view">Above</button><button type="button" id="tl-spin" title="Turn slowly to the left (stops when you move the camera; Space)">Spin</button></div>
 <div id="tl-tip" hidden></div>`;
@@ -53,7 +60,7 @@ const $ = id => document.getElementById(id);
 $('tl-sub').textContent = `${fmt(0)} → ${fmt(T.hours)} · ${T.flows.length.toLocaleString()} flows drawn` + (T.sampled ? ` (sample of ${T.total.toLocaleString()})` : '')
   + (T.hidden ? ` · ${T.hidden.toLocaleString()} with an unreadable address not drawn` : '');
 $('tl-legend').innerHTML = [[COL.pink, 'To/from an alert or IOC address'], [COL.cyan, 'Inbound from internet'], [COL.violet, 'Outbound to internet'],
-  [COL.orange, 'Direct between subnets'], [COL.internal, 'Within a subnet or to shared services'], [COL.blocked, 'Blocked or failed'], [COL.crit, 'IPS alert', 'ring'], [COL.pink, 'IOC domain lookup', 'dot']]
+  [COL.orange, 'Direct between subnets'], [COL.internal, 'Within a subnet or to shared services'], [COL.blocked, 'Blocked or failed'], [COL.crit, 'IPS alert', 'ring'], [COL.pink, 'IOC domain lookup', 'dot']].concat(CALLS.length ? [[COL.crit, 'Flagged AWS API call (Cloud API band)', 'dot']] : [])
   .map(([c, t, k]) => `<span><i class="${k || ''}" style="--c:${hex(c)}"></i>${t}</span>`).join('') + '<span class="cal">Drag: rotate · right-drag or Shift-drag: pan · middle-drag: up/down · scroll: zoom</span>';
 
 // ---------------------------------------------------------------- scene (built on first open)
@@ -221,6 +228,26 @@ function build() {
       click: k => isNode(T.ioc_lookups[k][1]) && openHost(N[T.ioc_lookups[k][1]].id)});
     const [h, hi, q] = T.ioc_lookups[0], nAll = T.ioc_lookups_total || T.ioc_lookups.length; const p = ptAt(hi, h); label(`IOC lookups: ${q}` + (nAll > 1 ? ` (${nAll.toLocaleString()}×)` : ''), p[0], p[1] - 10, p[2], 'hot');
   }
+  if (CALLS.length) {
+    // the Cloud API band: a rail under the tunnel, one marker per flagged call, high severity nearest
+    const CY = -RX, cz = {high: -6, medium: 0, low: 6};
+    const rail = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(X0, CY, 0), new THREE.Vector3(X0 + LEN, CY, 0)]);
+    scene.add(new THREE.Line(rail, new THREE.LineBasicMaterial({color: COL.guide, transparent: true, opacity: .8})));
+    label('CLOUD API · AWS', X0 - 8, CY - 10, 0, 'inet');
+    const cm = new THREE.InstancedMesh(new THREE.SphereGeometry(3.4, 4, 2), new THREE.MeshBasicMaterial(), CALLS.length);
+    const sp = [], sc = [];
+    CALLS.forEach((c, k) => { const z = cz[c.f.severity] || 0; m4.makeTranslation(tx(c.h), CY, z); cm.setMatrixAt(k, m4);
+      cm.setColorAt(k, new THREE.Color(SEVC[c.f.severity] || COL.violet));
+      const hi = callHost(c); if (hi >= 0) { const col = new THREE.Color(SEVC[c.f.severity] || COL.violet); sp.push(tx(c.h), CY, z, ...ptAt(hi, c.h)); sc.push(col.r, col.g, col.b, col.r, col.g, col.b); } });
+    scene.add(cm);
+    if (sp.length) {   // a thin stalk up to the host the call came from, when that host is drawn
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
+      scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, opacity: .45, depthWrite: false})));
+    }
+    pick.push({obj: cm, info: k => { const f = CALLS[k].f;
+      return `<b class="${f.severity === 'high' ? 'bad' : ''}">Flagged AWS call · ${esc(f.severity)}</b> · ${fmt(CALLS[k].h)}<br>${esc(f.title)}<br><span class="mono">${esc(f.event)}</span>${f.count > 1 ? ' ×' + f.count : ''} by ${esc(f.identity || '?')}<br>from <span class="mono">${esc(f.ip || f.caller || '?')}</span>${f.error ? ' · ' + esc(f.error) : ''}${isNode(callHost(CALLS[k])) ? '<br>Click to open the host' : ''}`; },
+      click: k => isNode(callHost(CALLS[k])) && openHost(N[callHost(CALLS[k])].id)});
+  }
   winRings = [circle(R + 3, 0, COL.cyan, .9), circle(R + 3, 0, COL.cyan, .9)];
   controls(); built = true;
 }
@@ -242,6 +269,7 @@ function setWindow(h) {
   const inW = T.flows.filter(f => inWin(f[0], h)), c = k => inW.filter(k).length, real = runCount(h);
   const evs = T.alerts.map((a, k) => ({h: a[0], k, html: `<button type="button" class="ev${a[4] ? ' blk' : ''}" data-alert="${k}"><span class="tm">${fmt(a[0]).slice(6)}</span>${esc(a[3].replace(/\(.*?\)/g, ''))} → ${esc(alertDst(a))}</button>`}))
     .concat(T.ioc_lookups.map(a => ({h: a[0], html: `<button type="button" class="ev"${isNode(a[1]) ? ` data-host="${esc(N[a[1]].id)}"` : ''}><span class="tm">${fmt(a[0]).slice(6)}</span>${esc(hostName(a[1]))} looked up ${esc(a[2])}</button>`})))
+    .concat(CALLS.map(c => ({h: c.h, html: `<button type="button" class="ev${c.f.severity === 'high' ? '' : ' blk'}"${isNode(callHost(c)) ? ` data-host="${esc(N[callHost(c)].id)}"` : ''}><span class="tm">${fmt(c.h).slice(6)}</span>AWS: ${esc(callText(c.f))}</button>`})))
     .filter(e => inWin(e.h, h)).sort((a, b) => a.h - b.h);
   const what = T.sampled ? ' drawn' : '';
   $('tl-win').innerHTML = `<div class="row"><span>${fmt(h)} → +${WIN < 1 ? WIN * 60 + ' min' : WIN + ' h'}</span><b>${inW.length.toLocaleString()} flows${what}</b></div>`
@@ -250,7 +278,7 @@ function setWindow(h) {
     + `<div class="row"><span>Inbound from internet</span><b>${c(f => f[1] < 0)}</b></div><div class="row"><span>Outbound to internet</span><b>${c(f => f[2] < 0)}</b></div>`
     + `<div class="row"><span>Blocked or failed</span><b>${c(f => f[4] & 1)}</b></div><div class="row"><span>Alert or IOC address</span><b style="color:var(--pink)">${c(f => f[4] & 2)}</b></div>`
     + (telemetryOnly ? '' : `<div class="row"><span>Onto a vulnerable port</span><b>${c(f => f[4] & 4)}</b></div>`)
-    + (evs.length ? `<h3 style="margin-top:10px">Events (${evs.length})</h3><div class="tl-evs">${evs.slice(0, 200).map(e => e.html).join('')}</div>` : '<p>No alerts or IOC lookups in this window.</p>');
+    + (evs.length ? `<h3 style="margin-top:10px">Events (${evs.length})</h3><div class="tl-evs">${evs.slice(0, 200).map(e => e.html).join('')}</div>` : `<p>No alerts${CALLS.length ? ', flagged AWS calls' : ''} or IOC lookups in this window.</p>`);
   $('tl-win').querySelectorAll('[data-alert]').forEach(b => b.onclick = () => { const a = T.alerts[+b.dataset.alert]; if (isNode(a[1])) openHost(N[a[1]].id); });
   $('tl-win').querySelectorAll('[data-host]').forEach(b => b.onclick = () => openHost(b.dataset.host));
 }

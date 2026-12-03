@@ -98,6 +98,20 @@ IOC_MATCH = obj({"id": STR, "type": STR, "value": STR, "articles": arr(STR), "so
                  "first_seen": STR, "last_seen": STR, "disposition": STR, "hosts": arr(STR),
                  "observed": counts()})
 
+CLOUD_FLAG = obj({"rule": STR, "title": STR, "severity": STR, "technique": STR, "ts": opt(STR), "ip": STR,
+                  "caller": STR, "identity": STR, "key": STR, "event": STR, "source": STR, "region": STR,
+                  "error": STR, "detail": STR, "event_id": STR, "user_agent": STR, "count": INT})
+CLOUD_WHO = obj({"events": INT, "denied": INT, "flagged": INT, "severity": STR, "first": opt(STR), "last": opt(STR),
+                 "ips": PAIRS, "identities": PAIRS, "keys": PAIRS, "calls": PAIRS})
+CLOUD = obj({   # AWS CloudTrail (vulnflow/cloudtrail.py), only when CloudTrail was read
+    "events": INT, "denied": INT, "service_calls": INT, "window": arr(opt(STR)), "accounts": arr(STR),
+    "regions": PAIRS, "services": PAIRS, "rule_counts": counts(), "rules": {"type": "object"},
+    "flagged": arr(CLOUD_FLAG), "flagged_total": INT,
+    "callers": arr(CLOUD_WHO), "callers_total": INT, "identities": arr(CLOUD_WHO), "identities_total": INT,
+    "keys": arr(CLOUD_WHO), "keys_total": INT, "resources": arr({"type": "object"}), "resources_total": INT,
+    "instances": {"type": "object", "additionalProperties": STR}, "hosts": {"type": "object"}, "note": STR,
+})
+
 SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "VulnScope results.json",
@@ -119,6 +133,7 @@ SCHEMA = {
         "networks": arr(obj({"name": STR, "type": STR, "cloud": BOOL, "ranges": arr(STR), "scanned": INT,
                              "with_findings": INT, "p1": INT})),
         "article_briefs": {"type": "object"},
+        "cloud": CLOUD,
     }),
 }
 

@@ -297,3 +297,22 @@ body:not(.gl3d) #viewctl,body.focused #viewctl{display:none}
 #vf-loading.vf-error .vf-spin{display:none}#vf-loading.vf-error b{color:var(--crit)}
 @keyframes vf-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){#vf-loading .vf-spin{animation:none;border-color:var(--cyan)}}
+/* AWS account (CloudTrail): host-list badge, host-card section, flagged-call pills */
+.cloud-badge{display:inline-block;margin-left:3px;padding:1px 5px;border:1px solid #ff9f1c;border-radius:999px;color:#ff9f1c;font:700 10px var(--mono);vertical-align:1px}
+.cloud-badge.flagged{border-color:#ff3b5c;color:#ff3b5c}
+.cloud-tag{display:inline-block;padding:1px 6px;border:1px solid #ff9f1c;border-radius:4px;color:#ff9f1c;font:700 10px var(--mono);vertical-align:2px}
+.cloud-tag.big{font-size:12px;padding:3px 8px}
+.cloud-section{margin-top:12px}
+.cloud-warn{margin:6px 0;color:#ff3b5c;font-size:12px}
+.cloud-pills{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+.cloud-pill{display:inline-block;padding:1px 7px;border:1px solid currentColor;border-radius:999px;font:600 10.5px var(--mono);color:#8da2b5;white-space:nowrap}
+.cloud-pill.high{color:#ff3b5c}.cloud-pill.medium{color:#ffd23f}.cloud-pill.low{color:#4dabf7}
+.cloud-call.flagged{border-left:2px solid #ff3b5c;padding-left:6px}
+.cloud-call .denied{color:#ff8a3d}
+.linkish{background:none;border:0;padding:0;color:inherit;font:inherit;text-decoration:underline;cursor:pointer}
+[data-calm] .cloud-badge,[data-calm] .cloud-tag{border-color:#d39a4a;color:#d39a4a}
+[data-calm] .cloud-badge.flagged,[data-calm] .cloud-pill.high,[data-calm] .cloud-warn{color:#e5534b;border-color:#e5534b}
+[data-calm] .cloud-pill.medium{color:#c9a544}[data-calm] .cloud-pill{border-radius:min(3px,var(--r))}
+[data-theme="light"] .cloud-badge,[data-theme="light"] .cloud-tag{border-color:#b8670a;color:#b8670a}
+[data-theme="light"] .cloud-badge.flagged,[data-theme="light"] .cloud-pill.high,[data-theme="light"] .cloud-warn{color:#da3737;border-color:#da3737}
+[data-theme="light"] .cloud-pill.medium{color:#c98a00}
