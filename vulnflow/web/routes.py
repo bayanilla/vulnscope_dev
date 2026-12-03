@@ -20,6 +20,7 @@ GET = _table([
     (r"/cases/new/?", cases_page.new),
     (rf"/cases/({CASE_ID})/?", cases_page.view),
     (rf"/cases/({CASE_ID})/add/?", cases_page.add_data),
+    (rf"/cases/({CASE_ID})/status", cases_page.status),
     (r"/settings", settings.view),
     (r"/branding", branding_page.view),
     (rf"/runs/({RUN_ID})/(.*)", runs.get),

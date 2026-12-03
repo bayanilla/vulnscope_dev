@@ -18,9 +18,10 @@ from ..errors import UserError
 from ..parsers import FORMATS
 from ..pipeline import input_files, run
 from ..report import CSS, HTML_OPEN, THEME_INIT, theme_control
-from . import folders
+from . import folders, jobs
 from .pages import asset, busy_overlay, error_html, nav, page_config, picker
 
+CASE_HINT = "The case opens in a moment and the analysis carries on there; you can leave the page."
 ANALYZE_HINT = "Large folders can take several minutes. Keep this tab open; the report opens here when it's ready."
 
 FORM = """{html_open}<head><meta charset="utf-8">
@@ -184,7 +185,7 @@ def page(req, error: str = "", upload_open: bool = False, case: dict | None = No
         folder_button=folder_button, upload_button=upload_button,
         product_name=html.escape(product_name()), icon=icon_data_uri(), error=error_html(error),
         formats=", ".join(FORMATS) + ", pcap/pcapng (converted with Zeek)", csrf=app.csrf,
-        analyze_hint=html.escape(ANALYZE_HINT), sites_file=sites.FILENAME,
+        analyze_hint=html.escape(ANALYZE_HINT if case is None else CASE_HINT), sites_file=sites.FILENAME,
         picker=picker(app.last_path),
         folder_hint=("Click Browse&hellip;, choose the folder and confirm; its path fills in here. "
                      "Your browser may ask twice to upload (the folder window's Upload button, "
@@ -215,6 +216,8 @@ def _form_case(req, fields: dict) -> dict | None | str:
         return "That investigation no longer exists."
     if case.get("status") == "closed":
         return "This investigation is closed; reopen it before adding data."
+    if jobs.active(case["id"]):
+        return "An analysis of this investigation is still running; add data when it has finished."
     return case
 
 
@@ -265,6 +268,8 @@ def _analyze(req, run_id: str, files: list[str], nets: str, report: dict, skip_c
     failure on its timeline and opens, so nothing typed into it is lost."""
     root = req.app.run_root(run_id)
     data_dir = req.app.data_dir
+    if case_id:
+        return _analyze_in_background(req, case_id, run_id, files, _config(req, nets, skip_copies), report)
     try:
         run(files, os.path.join(root, "out"), _config(req, nets, skip_copies), workdir=root, report=report)
     except UserError as exc:
@@ -286,6 +291,22 @@ def _analyze(req, run_id: str, files: list[str], nets: str, report: dict, skip_c
         cases.finish_analysis(data_dir, case_id, [run_id])
         return req.redirect(f"/cases/{case_id}/")
     req.redirect(f"/runs/{run_id}/")
+
+
+def _analyze_in_background(req, case_id: str, run_id: str, files: list[str], cfg, report: dict):
+    """Queue a case's analysis and open the case at once; its page shows the progress."""
+    data_dir, root = req.app.data_dir, req.app.run_root(run_id)
+    cases.update(data_dir, case_id, lambda c: c.update(job={
+        "state": "queued", "stage": "queued", "run": run_id, "queued": cases.now(),
+        "files": len(files), "sources": jobs.sources(files)}))
+
+    def analyze(progress):
+        run(files, os.path.join(root, "out"), cfg, workdir=root, report=report, progress=progress)
+
+    jobs.submit(case_id, lambda: jobs.run_for_case(data_dir, case_id, run_id, analyze,
+                                                   lambda: shutil.rmtree(root, ignore_errors=True)))
+    req.app.last_report = {}
+    req.redirect(f"/cases/{case_id}/")
 
 
 def analyze_upload(req):
@@ -401,7 +422,7 @@ def _analyze_folder(req, form: dict, iocs: list[str], tmp_root: str | None):
         return _refuse(req, f"Folder not found: {raw}. Use the full path, for example {folders.path_example()}.", case)
     if saved.is_report_folder(folder):
         return _open_report(req, folder, case, form)
-    if resources.busy():
+    if resources.busy() and (case is None or sites.find(folder)):     # a case's analysis waits its turn
         return _refuse(req, BUSY_MESSAGE, case)
     if sites.find(folder):
         if iocs:

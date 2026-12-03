@@ -10,7 +10,10 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
   (Intake, Analysis, Triage, Remediation, Report & close), status, severity and network. **New
   investigation** needs only a title and the evidence (a folder read in place, or uploads, as
   before); severity, network or site, ticket, owner and scope are optional. The case is saved when
-  it's created and opens when its analysis is done, on Triage. A case page lists its analyses with
+  it's created and opens straight away: the analysis runs in the background and the case page
+  shows its stage and each kind of evidence (files, size, records read), so the analyst can leave
+  the page; the case moves to Triage when it is done. A case's analysis that finds another one
+  running waits its turn instead of being refused. A case page lists its analyses with
   links to the results and the Explorer, takes notes, keeps a timeline, and moves from Triage to
   Remediation. **Add data** analyzes new evidence together with what the case already has, as a new
   analysis; earlier ones stay. A failed analysis keeps the case and says what went wrong. The old

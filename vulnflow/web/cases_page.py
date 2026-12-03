@@ -10,7 +10,7 @@ from datetime import datetime
 
 from .. import cases
 from ..runname import RUN_ID
-from . import upload
+from . import jobs, upload
 from .pages import NAV_CSS, error_html, nav, page
 
 CSS = NAV_CSS + """
@@ -55,7 +55,65 @@ ul.timeline li.note span{white-space:pre-wrap}ul.timeline li.note span::before{c
 .alert{border:1px solid #f59e0b;color:var(--fg);border-radius:var(--radius);padding:10px 14px;margin:10px 0}
 .empty{border:1px dashed var(--line);border-radius:var(--radius);padding:28px;text-align:center}
 .hint{color:var(--muted);font-size:.9rem}
+.stages{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}.stages span{font-size:.8rem;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.stages span.done{color:var(--accent);border-color:var(--accent)}.stages span.now{color:var(--fg);border-color:var(--fg);font-weight:600}
+.bar{height:6px;background:var(--line);border-radius:3px;min-width:80px}.bar i{display:block;height:6px;border-radius:3px;background:var(--accent)}
+table.src{display:table;width:100%;border-collapse:collapse;margin:0;font-size:.9rem}table.src td,table.src th{border:0;border-top:1px solid var(--line);padding:7px 8px;text-align:left}
 """
+
+STAGES = [("queued", "Queued"), ("read", "Read and normalize"), ("correlate", "Correlate"), ("report", "Build reports and Explorer")]
+STATUS_SCRIPT = """<script>(function(){const url=location.pathname.replace(/\\/?$/,"/")+"status";
+const tick=async()=>{try{const r=await fetch(url,{cache:"no-store"});const j=await r.json();
+const box=document.getElementById("job");if(!j.running){location.reload();return}
+if(box&&j.html!==undefined){box.innerHTML=j.html}}catch(e){}setTimeout(tick,2000)};setTimeout(tick,2000)})();</script>"""
+
+
+def _size(n: int) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return ""
+
+
+def _job_running(data_dir: str, case: dict) -> bool:
+    """A job is queued or running for this case. One this server no longer runs (it restarted
+    mid-analysis) is recorded as interrupted, once."""
+    job = case.get("job") or {}
+    if job.get("state") not in ("queued",):
+        return False
+    if jobs.active(case["id"]):
+        return True
+    def change(c):
+        c["job"].update(state="failed", stage="failed", error="interrupted: the server stopped during the analysis")
+    cases.update(data_dir, case["id"], change)
+    cases.fail_analysis(data_dir, case["id"], "interrupted: the server stopped during the analysis")
+    return False
+
+
+def _source_row(g: dict, stage: str) -> str:
+    files = f'{g["files"]} file{"s" if g["files"] != 1 else ""}, {_size(g["bytes"])}'
+    state = "Done" if g["done"] >= g["files"] else "Reading" if stage == "read" else "Waiting"
+    pct = int(100 * g["done"] / max(1, g["files"]))
+    kept = f'{g["kept"]:,} records' if g["kept"] else ""
+    return (f'<tr><td>{html.escape(g["name"])}<div class="hint">{files}</div></td><td>{state}</td>'
+            f'<td style="width:30%"><div class="bar"><i style="width:{pct}%"></i></div></td>'
+            f'<td class="hint">{kept}</td></tr>')
+
+
+def _job_html(case: dict) -> str:
+    job = case.get("job") or {}
+    stage = job.get("stage", "queued")
+    keys = [k for k, _ in STAGES]
+    at = keys.index(stage) if stage in keys else 0
+    pills = "".join(f'<span class="{"done" if k < at else "now" if k == at else ""}">{label}</span>'
+                    for k, (_, label) in enumerate(STAGES))
+    rows = "".join(_source_row(g, stage) for g in job.get("sources") or [])
+    waiting = ('<p class="hint">Waiting for another analysis on this machine to finish.</p>'
+               if stage == "waiting" else "")
+    return (f'<div class="stages">{pills}</div>{waiting}'
+            + (f'<table class="src"><tbody>{rows}</tbody></table>' if rows else "")
+            + '<p class="hint">You can leave this page: the case moves to Triage when the analysis is done.</p>')
 
 SHOW = {"active": "Not closed", "attention": "Needs attention", "closed": "Closed", "all": "All"}
 
@@ -190,13 +248,18 @@ def view(req, case_id: str, error: str = ""):
         if case.get(key):
             meta.append(f"{label}{html.escape(case[key])}")
     meta.append(f'Opened {_when(case.get("opened"))}')
+    running = _job_running(app.data_dir, case)
+    if not running:
+        case = cases.load(app.data_dir, case_id) or case
+        status = case.get("status", status)
     events = cases.timeline(app.data_dir, case_id)
     failed = next((e for e in events if e.get("kind") == "event" and e["text"].startswith("Analysis failed")), None)
     alert = (f'<div class="alert" role="alert"><b>{html.escape(failed["text"])}</b> '
              f'<a href="/cases/{case_id}/add">Add data</a> to try again.</div>'
              if status == "attention" and failed else "")
     nxt = cases.next_phase(case)
-    actions = [f'<a class="btn secondary" href="/cases/{case_id}/add">Add data</a>'] if status != "closed" else []
+    actions = ([f'<a class="btn secondary" href="/cases/{case_id}/add">Add data</a>']
+               if status != "closed" and not running else [])
     if nxt:
         actions.append(f'<form method="post" action="/cases/{case_id}/phase" style="border:0;padding:0;margin:0">'
                        f'<input type="hidden" name="csrf" value="{app.csrf}"><input type="hidden" name="phase" value="{nxt}">'
@@ -213,7 +276,9 @@ def view(req, case_id: str, error: str = ""):
             f'<div class="btnrow">{"".join(actions)}</div></div>'
             f'<ol class="stepper" aria-label="Phase">{steps}</ol>{error_html(error)}{alert}'
             '<div class="cols"><div class="main">'
-            f'<section class="card"><h2>Analyses</h2>{_analyses(req, case)}</section>'
+            + (f'<section class="card"><h2>Analysis running</h2><div id="job" aria-live="polite">{_job_html(case)}</div></section>'
+               if running else "")
+            + f'<section class="card"><h2>Analyses</h2>{_analyses(req, case)}</section>'
             + (f'<section class="card"><h2>What happened and what is in scope</h2>{about}</section>' if about else "")
             + '</div><aside>'
             f'<section class="card"><h2><label for="note">Add a note</label></h2>'
@@ -221,8 +286,21 @@ def view(req, case_id: str, error: str = ""):
             f'<textarea id="note" name="note" rows="3" maxlength="{cases.NOTE_MAX}" placeholder="What you found, decided or still need to check"></textarea>'
             '<div class="btnrow" style="justify-content:flex-end;margin-top:8px"><button type="submit" class="btn secondary">Save note</button></div></form></section>'
             f'<section class="card"><h2>Timeline</h2><ul class="plain timeline">{timeline}</ul></section>'
-            '</aside></div>')
+            '</aside></div>' + (STATUS_SCRIPT if running else ""))
     req.send(200, page(f'{case_id} {case.get("title", "")}', body))
+
+
+def status(req, case_id: str):
+    """GET /cases/<id>/status: whether an analysis is still running, and its progress (HTML)."""
+    case = cases.load(req.app.data_dir, case_id)
+    if case is None:
+        return req.send_json(404, {"error": "No such investigation"})
+    running = _job_running(req.app.data_dir, case)
+    body = {"running": running, "phase": case.get("phase"), "status": case.get("status"),
+            "job": case.get("job") or {}}
+    if running:
+        body["html"] = _job_html(case)
+    req.send_json(200, body, {"Cache-Control": "no-store"})
 
 
 def _post(req, case_id: str) -> dict | None:

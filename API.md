@@ -14,6 +14,7 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `GET /cases/new` | The analysis form as a new investigation. Both of its forms carry `case=new`. |
 | `GET /cases/<id>/` | A case: phase, analyses, details, notes and timeline. Case ids look like `VS-2026-014`. |
 | `GET /cases/<id>/add` | The analysis form, adding evidence to that case (both forms carry `case=<id>`). |
+| `GET /cases/<id>/status` | JSON: whether the case's analysis is still running (`running`), its `phase`, `status` and `job` (stage, evidence grouped by format with files, bytes, files read and records kept); while running, `html` is the progress shown on the case page. |
 | `POST /cases/<id>/notes` | Adds a note to the case's timeline (form: `note`). |
 | `POST /cases/<id>/phase` | Moves the case on (form: `phase`, `triage` or `remediation`). |
 | `GET /analyze` | The analysis form without a case (the old upload page). |

@@ -3,6 +3,7 @@
 GET  /            Investigations: every case, its phase and status (see vulnflow/cases.py)
 GET  /cases/new   the analysis form as a new investigation (title and evidence required)
 GET  /cases/<id>/ a case: phase, analyses, notes and timeline; /cases/<id>/add adds data to it
+GET  /cases/<id>/status  JSON progress of the case's background analysis (jobs.py)
 POST /cases/<id>/notes, /cases/<id>/phase  add a note; move the case from Triage to Remediation
 GET  /analyze     the analysis form without a case
 POST /analyze     run the workflow on the uploaded files

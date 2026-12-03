@@ -1,4 +1,5 @@
 """Investigations: case files (vulnflow/cases.py) and the pages that create, show and update them."""
+import json
 import os
 import re
 import shutil
@@ -12,6 +13,7 @@ from datetime import datetime
 from http.server import ThreadingHTTPServer
 
 from vulnflow import cases
+from vulnflow.web import jobs
 from vulnflow.correlate import Config
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -92,6 +94,38 @@ class CaseFileTests(unittest.TestCase):
         self.assertEqual(cases.earlier_evidence(self.data, case), [inside, self.data])
 
 
+class ProgressTests(unittest.TestCase):
+    def test_pipeline_reports_its_stages(self):
+        from vulnflow.pipeline import input_files, run
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out, True)
+        events = []
+        run(input_files([SAMPLE], out), os.path.join(out, "out"), Config(), workdir=out, progress=events.append)
+        stages = [e["stage"] for e in events]
+        self.assertEqual(stages[0], "read")
+        self.assertEqual(stages[-2:], ["correlate", "report"])
+        files = [e for e in events if e["stage"] == "file"]
+        self.assertTrue(any(e["format"] == "nessus" and e["kept"] > 0 for e in files))
+
+    def test_sources_group_by_format(self):
+        groups = jobs.sources([os.path.join(SAMPLE, n) for n in sorted(os.listdir(SAMPLE))])
+        by = {g["format"]: g for g in groups}
+        self.assertIn("nessus", by)
+        self.assertIn("ioc", by)
+        self.assertNotIn("README", str(groups))
+
+    def test_interrupted_job_is_recorded(self):
+        from vulnflow.web.cases_page import _job_running
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        cid = cases.create(data, {"title": "T"})["id"]
+        cases.update(data, cid, lambda c: c.update(job={"state": "queued", "stage": "read"}, status="processing"))
+        self.assertFalse(_job_running(data, cases.load(data, cid)))      # no such job in this process
+        case = cases.load(data, cid)
+        self.assertEqual((case["status"], case["job"]["state"]), ("attention", "failed"))
+        self.assertIn("interrupted", cases.timeline(data, cid)[0]["text"])
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
         return None
@@ -127,7 +161,9 @@ class CasePageTests(unittest.TestCase):
             return exc.code, exc.read().decode(), dict(exc.headers)
 
     def new_case(self, title="Plant 3 beaconing", path=SAMPLE, **extra):
-        return self.post("/analyze-folder", {"case": "new", "report_name": title, "path": path, **extra})
+        got = self.post("/analyze-folder", {"case": "new", "report_name": title, "path": path, **extra})
+        self.assertTrue(jobs.wait_idle(120))        # case analyses run in the background
+        return got
 
     def test_home_starts_empty_and_links_the_form(self):
         status, page = self.get("/")
@@ -165,6 +201,14 @@ class CasePageTests(unittest.TestCase):
                          ("triage", "open", "High", "INC-4821"))
         self.assertEqual(len(case["analyses"]), 1)
         run_id = case["analyses"][0]
+        job = case["job"]
+        self.assertEqual((job["state"], job["run"]), ("done", run_id))
+        names = {g["name"] for g in job["sources"]}
+        self.assertIn("Nessus scan", names)
+        self.assertTrue(all(g["done"] == g["files"] for g in job["sources"]))
+        self.assertGreater(sum(g["kept"] for g in job["sources"]), 0)
+        status_json = json.loads(self.get(f"/cases/{cid}/status")[1])
+        self.assertEqual((status_json["running"], status_json["phase"]), (False, "triage"))
         self.assertTrue(run_id.startswith("Plant-3-beaconing_"))
 
         _, page = self.get(f"/cases/{cid}/")
@@ -193,6 +237,7 @@ class CasePageTests(unittest.TestCase):
         status, _, headers = self.post("/analyze-folder", {"case": cid, "report_name": "Plant 3 beaconing",
                                                             "path": SAMPLE})
         self.assertEqual(headers["Location"], f"/cases/{cid}/")
+        self.assertTrue(jobs.wait_idle(120))
         case = cases.load(self.data, cid)
         self.assertEqual((len(case["analyses"]), case["phase"]), (2, "remediation"))
         self.assertEqual(len(case["sources"]), 1)
