@@ -1,7 +1,8 @@
 """AWS CloudTrail for the 4,324-host sample's prod account (111122223333, us-east-2).
 
-Written as CloudTrail delivers it to S3: gzip JSON, one ``{"Records": [...]}`` per file, named
-``<account>_CloudTrail_<region>_<YYYYMMDDTHHmmZ>_<unique>.json.gz``. The same file also makes the
+Written as CloudTrail delivers it to S3, one ``{"Records": [...]}`` per file, named
+``<account>_CloudTrail_<region>_<YYYYMMDDTHHmmZ>_<unique>.json``, but not gzipped: the repository
+keeps no archives (``scripts/check_repo.py``). S3 delivers ``.json.gz``; the reader takes both. The same file also makes the
 CloudTrail-only sample (``aws_cloudtrail_only/``).
 
 Routine activity: administrators signing in to the console (with MFA) from the head office, a
@@ -19,7 +20,6 @@ in four minutes, and one staff member signs in without MFA.
 """
 from __future__ import annotations
 
-import gzip
 import json
 import os
 import random
@@ -219,9 +219,9 @@ def write(outdir: str, seed: int = 42) -> str:
     os.makedirs(outdir, exist_ok=True)
     records = build(random.Random(seed))
     stamp = (START + timedelta(days=2) - timedelta(minutes=5)).strftime("%Y%m%dT%H%MZ")
-    p = os.path.join(outdir, f"{ACCOUNT}_CloudTrail_{REGION}_{stamp}_Sample0CloudTr01.json.gz")
-    with gzip.GzipFile(p, "wb", mtime=0) as fh:          # mtime 0: the same bytes every time
-        fh.write(json.dumps({"Records": records}, separators=(",", ":")).encode())
+    p = os.path.join(outdir, f"{ACCOUNT}_CloudTrail_{REGION}_{stamp}_Sample0CloudTr01.json")
+    with open(p, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump({"Records": records}, fh, separators=(",", ":"))
     return p
 
 

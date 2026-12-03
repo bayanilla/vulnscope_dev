@@ -134,9 +134,9 @@ Fictional investigation leads in the data:
 
 #### AWS CloudTrail in the host sample
 
-`111122223333_CloudTrail_us-east-2_..._Sample0CloudTr01.json.gz` is two days of API calls for the
-fictional account `111122223333`, in the S3 delivery layout (one gzip JSON file with a `Records`
-array, records in no particular order). Routine activity: administrators sign in (one without MFA),
+`111122223333_CloudTrail_us-east-2_..._Sample0CloudTr01.json` is two days of API calls for the
+fictional account `111122223333`, in the S3 delivery layout (one JSON file with a `Records` array,
+records in no particular order; S3 gzips it as `.json.gz`, which reads the same). Routine activity: administrators sign in (one without MFA),
 the web and worker instance roles read their secrets and parameters from inside the VPC, AWS
 services act for the account, Terraform launches `web-prod-07`, and root signs in once.
 
