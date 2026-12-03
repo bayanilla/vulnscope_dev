@@ -31,3 +31,8 @@ details#upload-instead{margin:16px 0} details#upload-instead>summary{cursor:poin
 #case-details textarea{width:100%;max-width:640px;padding:6px;font:inherit;resize:vertical}
 .cases{border-collapse:collapse;margin:8px 0;font-size:.95rem} .cases td,.cases th{padding:5px 12px 5px 0;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
 .cases code{font-size:.85rem}
+.topnav{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 18px;padding:0 0 10px;border-bottom:1px solid var(--line)}
+.topnav a{color:var(--muted);text-decoration:none;padding:4px 0}.topnav a:hover{color:var(--fg)}
+.topnav a[aria-current=page]{color:var(--fg);font-weight:600;border-bottom:2px solid var(--accent)}
+#case-details{margin-top:12px} #case-details>summary{cursor:pointer;font-weight:600}
+#report-details select{padding:6px;font:inherit} .req{color:var(--accent)}

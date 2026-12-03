@@ -8,7 +8,7 @@ import html
 import json
 import os
 
-from .. import explore, saved
+from .. import cases, explore, saved
 from ..article_brief import generate_article_briefs
 from ..llm import Analyst, LLMConfig, LLMError, load_results, log_qa, write_brief
 from ..radar import RadarError, lookup as radar_lookup
@@ -259,8 +259,13 @@ def index(req, run_id: str, run_dir: str):
     about_html = "".join(f'<p class="report-about">{html.escape(p).replace(chr(10), "<br>")}</p>'
                          for p in about.split("\n\n") if p.strip())
     saved_as = f'<p class="hint">Saved as <code>{html.escape(run_id)}</code></p>'
-    body = (f"{chat_style}{heading}{network}{about_html}{saved_as}{status}{trigger}{items}{article_ui}{ai}"
-            f"<p><a href=\"/\">New analysis</a> · <a href=\"/compare\">Compare with other reports</a></p>"
+    case = cases.case_of_run(req.app.data_dir, run_id)
+    in_case = (f'<p class="hint"><a href="/">Investigations</a> / <a href="/cases/{case["id"]}/">{case["id"]} '
+               f'{html.escape(case.get("title", ""))}</a></p>' if case else "")
+    body = (f"{chat_style}{in_case}{heading}{network}{about_html}{saved_as}{status}{trigger}{items}{article_ui}{ai}"
+            + (f'<p><a href="/cases/{case["id"]}/">Back to the investigation</a> · ' if case else "<p>")
+            + "<a href=\"/\">Investigations</a> · <a href=\"/analyze\">New analysis</a> · "
+            "<a href=\"/compare\">Compare with other reports</a></p>"
             f"{chat_script}{ARTICLE_PROGRESS_SCRIPT}")
     req.send(200, page(f"{name} · Results" if name else "Results", body))
 

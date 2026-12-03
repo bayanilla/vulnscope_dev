@@ -6,6 +6,23 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **Investigations.** The start page is now a list of investigations, each with its phase
+  (Intake, Analysis, Triage, Remediation, Report & close), status, severity and network. **New
+  investigation** needs only a title and the evidence (a folder read in place, or uploads, as
+  before); severity, network or site, ticket, owner and scope are optional. The case is saved when
+  it's created and opens straight away: the analysis runs in the background and the case page
+  shows its stage and each kind of evidence (files, size, records read), so the analyst can leave
+  the page; the case moves to Triage when it is done. A case's analysis that finds another one
+  running waits its turn instead of being refused. A case page lists its analyses with
+  links to the results and the Explorer, takes notes, keeps a timeline, and moves from Triage to
+  Remediation. **Start here: top leads** shows the hosts of the latest analysis to look at first
+  (indicator matches, then priority, with Explorer links); the analyst can pin hosts to the case.
+  In Remediation the case is closed with its outcome (remediated, risk accepted, benign,
+  inconclusive) and a summary, and can be reopened. **Add data** analyzes new evidence together with what the case already has, as a new
+  analysis; earlier ones stay. A failed analysis keeps the case and says what went wrong. The old
+  form is still there as **Analyze files** (`/analyze`) for work that doesn't need a case. Cases are
+  plain files under `<data folder>/cases/`; runs are unchanged. See [API.md](API.md).
+
 - **Microsoft Defender for Endpoint network events.** `DeviceNetworkEvents` and `DeviceNetworkInfo`
   exports are read as their own format (`mde`): CSV from the Defender portal or Microsoft Sentinel,
   Graph `runHuntingQuery` JSON, and streaming API records from an Event Hub or storage account.

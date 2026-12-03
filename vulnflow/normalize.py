@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
@@ -65,18 +66,20 @@ def _sensor(fmt: str) -> str:
 
 def load(paths: list[str], overrides: dict[str, str] | None = None, *,
          workdir: str | None = None, skew_seconds: float | None = DEFAULT_SKEW_SECONDS,
-         batch_size: int = DEFAULT_BATCH, budget: resources.Budget | None = None) -> Dataset:
+         batch_size: int = DEFAULT_BATCH, budget: resources.Budget | None = None,
+         on_file: Callable[[ParseStats], None] | None = None) -> Dataset:
     """overrides maps a file path or basename to a format name.
 
     Files are parsed in parallel worker processes (see ``parse_workers``). Records stream from
     each parser in batches: flows go to Parquet under ``workdir`` and are de-duplicated with
     DuckDB; other Zeek streams go to compressed Parquet too. ``skew_seconds`` is the clock-skew tolerance used to recognise the same
-    session seen by two sensors (None disables cross-sensor matching).
+    session seen by two sensors (None disables cross-sensor matching). ``on_file`` is called
+    with each file's ParseStats as soon as that file has been read (progress for the web page).
     """
     overrides = overrides or {}
     store = Store(workdir, budget=budget)
     try:
-        return _load(store, paths, overrides, skew_seconds, batch_size)
+        return _load(store, paths, overrides, skew_seconds, batch_size, on_file)
     except Exception as exc:
         store.close()
         friendly = None if isinstance(exc, resources.ResourceError) else resources.explain(exc, store.budget)
@@ -90,7 +93,7 @@ def load(paths: list[str], overrides: dict[str, str] | None = None, *,
 PARALLEL_MIN_BYTES = 64 * 1024 * 1024
 
 
-def _load(store, paths, overrides, skew_seconds, batch_size) -> Dataset:
+def _load(store, paths, overrides, skew_seconds, batch_size, on_file=None) -> Dataset:
     ds = Dataset(store=store)
     jobs = []
     for fid, path in enumerate(paths):
@@ -111,6 +114,8 @@ def _load(store, paths, overrides, skew_seconds, batch_size) -> Dataset:
         for k in counts:
             counts[k] += part_counts[k]
         ds.stats.append(stats)
+        if on_file is not None:
+            on_file(stats)
     ds.zeek_events = store.events("zeek_events", ot=False, count=counts["zeek_events"])
     ds.ot_events = store.events("ot_events", ot=True, count=counts["ot_events"])
 
