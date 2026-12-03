@@ -12,26 +12,67 @@ import shutil
 import sys
 import traceback
 
-from .. import multipart, resources, runname, saved, sites
+from .. import cases, multipart, resources, runname, saved, sites
 from ..branding import icon_data_uri, product_name
 from ..errors import UserError
 from ..parsers import FORMATS
 from ..pipeline import input_files, run
 from ..report import CSS, HTML_OPEN, THEME_INIT, theme_control
 from . import folders
-from .pages import asset, busy_overlay, error_html, page_config, picker
+from .pages import asset, busy_overlay, error_html, nav, page_config, picker
 
 ANALYZE_HINT = "Large folders can take several minutes. Keep this tab open; the report opens here when it's ready."
 
 FORM = """{html_open}<head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{product_name}</title><link rel="icon" href="{icon}">
-{theme_init}<style>{css}{forms_css}</style></head><body>{theme_ui}
-<h1>Analyze files with {product_name}</h1>
+{theme_init}<style>{css}{forms_css}</style></head><body>{theme_ui}{nav}
+{intro}
+{error}
+{details}
+{options_before}
+{evidence_heading}<form method="post" action="/analyze-folder" enctype="multipart/form-data" data-busy="Analyzing…" data-busy-hint="{analyze_hint}">
+<input type="hidden" name="csrf" value="{csrf}">{case_field}
+<label for="path">Folder on this computer</label>
+{picker}
+<div class="hint">{folder_hint}The files are read where they are, including subfolders; nothing is copied or uploaded. Hidden files are skipped.</div>
+<div class="btnrow"><button type="submit" id="analyze-folder">{folder_button}</button></div>
+<div id="sites-msg" class="hint" role="status" aria-live="polite"></div>
+<div class="hint">To see a completed report again, choose its output folder (the one with <code>results.json</code>
+and <code>explorer.html</code>): the button changes to Open report, and nothing is reanalyzed. A folder with a sites
+list (<code>{sites_file}</code>) is analyzed one report per site, then compared, so each network's sites stay apart.</div>
+</form>
+<details id="upload-instead"{upload_open}><summary>Upload files instead</summary>
+<p class="hint">For files that aren't in a folder this server can read, for example when it runs on another machine.
+Uploads are copied to this server and limited to {upload_mb} MB in all.</p>
+<form method="post" action="/analyze" enctype="multipart/form-data" data-busy="Analyzing…" data-busy-hint="{analyze_hint}">
+<input type="hidden" name="csrf" value="{csrf}">{case_field}
+<label for="folder">Folder of telemetry and scans</label>
+<input id="folder" type="file" name="folder" webkitdirectory directory multiple>
+<div class="hint">Choose one folder to include its files and subfolders in a single analysis. A Nessus scan is optional.</div>
+<label for="telemetry">Network telemetry</label>
+<input id="telemetry" type="file" name="telemetry" multiple>
+<div class="hint">Optional additional files: Zeek connection, DNS, SMTP and industrial protocol logs; Palo Alto traffic and threat logs; NetFlow / VPC flow / SIEM CSV; Zeek logs exported from Elastic/Filebeat (Kibana CSV or NDJSON); packet captures (.pcap/.pcapng, converted with Zeek).</div>
+<label for="scans">Vulnerability scans</label>
+<input id="scans" type="file" name="scans" multiple>
+<div class="hint">Optional: Nessus .nessus (preferred) or Nessus CSV export. Without one, no vulnerability score or priority is assigned.</div>
+<button type="submit">{upload_button}</button>
+</form></details>
+{options_after}
+<p class="hint">Formats are detected automatically: {formats}. Folder selection is supported by Chrome and other compatible browsers. Files stay on this machine.
+<a href="/">Investigations</a> · <a href="/compare">Compare reports</a> · <a href="/settings">Security Assistant settings</a> · <a href="/branding">Branding</a></p>
+{busy}{config}
+<script>{busy_js}</script>
+<script>{picker_js}</script>
+<script>{upload_js}</script>
+</body></html>"""
+
+INTRO = """<h1>Analyze files with {product_name}</h1>
 <p>Point the workflow at network telemetry, with optional Nessus results. It cleans and
 normalizes the data and produces an executive summary and a technical report. Without scan data,
-vulnerability status remains unknown.</p>
-{error}
-<section id="report-details" aria-labelledby="rd-title"><h2 id="rd-title">Report details <span class="hint">(optional)</span></h2>
+vulnerability status remains unknown. To track the work as a case, start a
+<a href="/cases/new">new investigation</a> instead.</p>"""
+
+REPORT_DETAILS = """<section id="report-details" aria-labelledby="rd-title"><h2 id="rd-title">Report details <span class="hint">(optional)</span></h2>
 <label for="report_name">Report name</label>
 <input id="report_name" type="text" name="report_name" value="{report_name}" maxlength="100" placeholder="e.g. Plant 3 network review, November" autocomplete="off">
 <label for="report_network">Network</label>
@@ -42,8 +83,46 @@ network count as one network.</div>
 <textarea id="report_description" name="report_description" maxlength="2000" rows="3" placeholder="Scope, case number, who asked for it&hellip;">{report_description}</textarea>
 <div class="hint">Shown at the top of the reports and in the Explorer. Results are saved in a folder named after the report
 plus the date and time (for example <code>Plant-3-network-review_2026-11-12_10-19-14</code>); without a name, the usual
-folder name plus the date and time.</div></section>
-<section id="shared-options" aria-labelledby="so-title"><h2 id="so-title">Options <span class="hint">(optional, used by either way of analyzing)</span></h2>
+folder name plus the date and time.</div></section>"""
+
+NEW_CASE_INTRO = """<p class="hint"><a href="/">Investigations</a> / New</p>
+<h1>New investigation</h1>
+<p>Two things are needed: a title and the evidence. Everything else is optional and can be added later.
+The case is saved when you create it, and the analysis results open in it.</p>"""
+
+CASE_DETAILS = """<section id="report-details" aria-labelledby="rd-title"><h2 id="rd-title">Investigation</h2>
+<label for="report_name">Title <span class="req" aria-hidden="true">*</span></label>
+<input id="report_name" type="text" name="report_name" value="{report_name}" maxlength="100" required aria-required="true"
+placeholder="e.g. Plant 3 beaconing to unknown host" autocomplete="off">
+<div class="hint">The case ID is given when you create it. The title also names the reports.</div>
+<details id="case-details"{details_open}><summary>Incident details <span class="hint">(optional)</span></summary>
+<label for="case_severity">Severity</label>
+<select id="case_severity" name="case_severity">{severities}</select>
+<label for="report_network">Network or site</label>
+<input id="report_network" type="text" name="report_network" value="{report_network}" maxlength="60" placeholder="e.g. Plant 3" autocomplete="off">
+<label for="case_ticket">Ticket or reference</label>
+<input id="case_ticket" type="text" name="case_ticket" value="{case_ticket}" maxlength="60" placeholder="e.g. INC-4821" autocomplete="off">
+<label for="case_owner">Owner</label>
+<input id="case_owner" type="text" name="case_owner" value="{case_owner}" maxlength="60" placeholder="Who is working on it" autocomplete="off">
+<label for="report_description">What happened and what is in scope</label>
+<textarea id="report_description" name="report_description" maxlength="2000" rows="3" placeholder="Who reported it, time window, hosts or subnets in scope&hellip;">{report_description}</textarea>
+</details></section>"""
+
+EVIDENCE = """<h2>Evidence <span class="req" aria-hidden="true">*</span></h2>
+<p class="hint">A folder on this computer (read in place, nothing is copied), or files to upload.</p>"""
+
+ADD_DATA_INTRO = """<p class="hint"><a href="/">Investigations</a> / <a href="/cases/{id}/">{id}</a> / Add data</p>
+<h1>Add data to {title}</h1>
+<p>Choose more evidence. It is analyzed together with what this case already has, as a new analysis;
+earlier analyses stay in the case.</p>{earlier}"""
+
+ADD_DATA_DETAILS = """<section id="report-details" hidden>
+<input type="hidden" id="report_name" name="report_name" value="{report_name}">
+<input type="hidden" id="report_network" name="report_network" value="{report_network}">
+<input type="hidden" id="report_description" name="report_description" value="{report_description}">
+</section>"""
+
+OPTIONS = """<section id="shared-options" aria-labelledby="so-title"><h2 id="so-title">Options <span class="hint">(optional, used by either way of analyzing)</span></h2>
 <label for="nets">Internal networks</label>
 <input id="nets" type="text" name="internal_nets" placeholder="10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16">
 <div class="hint">Anything outside these ranges is treated as the internet. Leave blank for private ranges.</div>
@@ -52,64 +131,65 @@ folder name plus the date and time.</div></section>
 <div class="hint">Use a CSV with type and indicator columns. Source links are optional. An IOC CSV inside the folder is found too.</div>
 <label class="check"><input type="checkbox" id="skip_copies" name="skip_copies" value="1"{skip_copies}> Skip full copies of flows and Zeek events</label>
 <div class="hint">For large inputs: leaves out <code>normalized/flows.csv</code> and the Zeek event files, which are about as large as the input. Reports and the Explorer are the same.</div>
-</section>
-<form method="post" action="/analyze-folder" enctype="multipart/form-data" data-busy="Analyzing…" data-busy-hint="{analyze_hint}">
-<input type="hidden" name="csrf" value="{csrf}">
-<label for="path">Folder on this computer</label>
-{picker}
-<div class="hint">{folder_hint}The files are read where they are, including subfolders; nothing is copied or uploaded. Hidden files are skipped.</div>
-<div class="btnrow"><button type="submit" id="analyze-folder">Analyze folder</button></div>
-<div id="sites-msg" class="hint" role="status" aria-live="polite"></div>
-<div class="hint">To see a completed report again, choose its output folder (the one with <code>results.json</code>
-and <code>explorer.html</code>): the button changes to Open report, and nothing is reanalyzed. A folder with a sites
-list (<code>{sites_file}</code>) is analyzed one report per site, then compared, so each network's sites stay apart.</div>
-</form>
-<details id="upload-instead"{upload_open}><summary>Upload files instead</summary>
-<p class="hint">For files that aren't in a folder this server can read, for example when it runs on another machine.
-Uploads are copied to this server and limited to {upload_mb} MB in all.</p>
-<form method="post" action="/analyze" enctype="multipart/form-data" data-busy="Analyzing…" data-busy-hint="{analyze_hint}">
-<input type="hidden" name="csrf" value="{csrf}">
-<label for="folder">Folder of telemetry and scans</label>
-<input id="folder" type="file" name="folder" webkitdirectory directory multiple>
-<div class="hint">Choose one folder to include its files and subfolders in a single analysis. A Nessus scan is optional.</div>
-<label for="telemetry">Network telemetry</label>
-<input id="telemetry" type="file" name="telemetry" multiple>
-<div class="hint">Optional additional files: Zeek connection, DNS, SMTP and industrial protocol logs; Palo Alto traffic and threat logs; NetFlow / VPC flow / SIEM CSV; Zeek logs exported from Elastic/Filebeat (Kibana CSV or NDJSON); packet captures (.pcap/.pcapng, converted with Zeek).</div>
-<label for="scans">Vulnerability scans</label>
-<input id="scans" type="file" name="scans" multiple>
-<div class="hint">Optional: Nessus .nessus (preferred) or Nessus CSV export. Without one, no vulnerability score or priority is assigned.</div>
-<button type="submit">Analyze uploaded files</button>
-</form></details>
-<p class="hint">Formats are detected automatically: {formats}. Folder selection is supported by Chrome and other compatible browsers. Files stay on this machine.
-<a href="/compare">Compare reports</a> · <a href="/settings">Security Assistant settings</a> · <a href="/branding">Branding</a></p>
-{busy}{config}
-<script>{busy_js}</script>
-<script>{picker_js}</script>
-<script>{upload_js}</script>
-</body></html>"""
+</section>"""
 
 BUSY_MESSAGE = ("Another analysis is already running on this machine. "
                 "Wait for it to finish and try again.")
 
 
-def page(req, error: str = "", upload_open: bool = False):
-    """GET / and every refusal of the two analysis forms (the form keeps what was typed)."""
+def page(req, error: str = "", upload_open: bool = False, case: dict | None = None, status: int = 200):
+    """GET /analyze, the New investigation and Add data forms (``case``: {} for a new case, the
+    case itself to add data to it), and every refusal of the two analysis forms (the form keeps
+    what was typed)."""
     app = req.app
     container = bool(folders.CONTAINER_DATA)
-    req.send(200, FORM.format(
+    last = app.last_report
+    esc = lambda k: html.escape(last.get(k, ""))
+    if case is None:
+        intro = INTRO.format(product_name=html.escape(product_name()))
+        details = REPORT_DETAILS.format(report_name=esc("name"), report_network=esc("network"),
+                                        report_description=esc("description"))
+        case_field, folder_button, upload_button = "", "Analyze folder", "Analyze uploaded files"
+    elif not case.get("id"):
+        intro = NEW_CASE_INTRO
+        sev = last.get("severity") or "Medium"
+        details = CASE_DETAILS.format(
+            report_name=esc("name"), report_network=esc("network"), report_description=esc("description"),
+            case_ticket=esc("ticket"), case_owner=esc("owner"),
+            details_open=" open" if any(last.get(k) for k in ("network", "description", "ticket", "owner")) else "",
+            severities="".join(f'<option{" selected" if s == sev else ""}>{s}</option>' for s in cases.SEVERITIES))
+        case_field = '<input type="hidden" name="case" value="new">'
+        folder_button, upload_button = "Create case and analyze folder", "Create case and analyze uploads"
+    else:
+        earlier = cases.earlier_evidence(app.data_dir, case)
+        folders_read = [p for p in earlier if os.path.isdir(p)]
+        uploaded = len(earlier) - len(folders_read)
+        parts = [f"<code>{html.escape(p)}</code>" for p in folders_read]
+        if uploaded:
+            parts.append(f"{uploaded} uploaded file{'s' if uploaded != 1 else ''}")
+        intro = ADD_DATA_INTRO.format(
+            id=case["id"], title=html.escape(case.get("title", "")),
+            earlier=(f'<p class="hint">Already in this case: {", ".join(parts)}.</p>' if parts else ""))
+        details = ADD_DATA_DETAILS.format(report_name=html.escape(case.get("title", "")),
+                                          report_network=html.escape(case.get("network", "")),
+                                          report_description=html.escape(case.get("description", "")))
+        case_field = f'<input type="hidden" name="case" value="{case["id"]}">'
+        folder_button, upload_button = "Analyze with this folder", "Analyze with these uploads"
+    options = OPTIONS.format(skip_copies=" checked" if not req.app.base_cfg.normalized_copies else "")
+    req.send(status, FORM.format(
         css=CSS, forms_css=asset("forms.css"), html_open=HTML_OPEN, theme_init=THEME_INIT, theme_ui=theme_control(),
+        nav=nav("new" if case is not None and not case.get("id") else "analyze" if case is None else ""),
+        intro=intro, evidence_heading=EVIDENCE if case is not None else "",
+        options_before=options if case is None else "", options_after=options if case is not None else "", details=details, case_field=case_field,
+        folder_button=folder_button, upload_button=upload_button,
         product_name=html.escape(product_name()), icon=icon_data_uri(), error=error_html(error),
         formats=", ".join(FORMATS) + ", pcap/pcapng (converted with Zeek)", csrf=app.csrf,
         analyze_hint=html.escape(ANALYZE_HINT), sites_file=sites.FILENAME,
         picker=picker(app.last_path),
-        report_name=html.escape(app.last_report.get("name", "")),
-        report_network=html.escape(app.last_report.get("network", "")),
-        report_description=html.escape(app.last_report.get("description", "")),
         folder_hint=("Click Browse&hellip;, choose the folder and confirm; its path fills in here. "
                      "Your browser may ask twice to upload (the folder window's Upload button, "
                      "then &ldquo;Upload files to this site?&rdquo;): click Upload both times. "
                      "Nothing is sent; VulnScope only uses it to find the folder. ") if container else "",
-        skip_copies=" checked" if not req.app.base_cfg.normalized_copies else "",
         upload_mb=app.max_upload // 1048576,
         upload_open=" open" if upload_open else "",
         busy=busy_overlay(),
@@ -117,8 +197,52 @@ def page(req, error: str = "", upload_open: bool = False):
         busy_js=asset("busy.js"), picker_js=asset("folder_picker.js"), upload_js=asset("upload.js")))
 
 
+def analyze_page(req):
+    """GET /analyze: the analysis form without a case."""
+    page(req)
+
+
+def _form_case(req, fields: dict) -> dict | None | str:
+    """The case a form posts for: None (no case), {} (a new case, to create), the case itself
+    (Add data), or an error message."""
+    want = str(fields.get("case") or "").strip()
+    if not want:
+        return None
+    if want == "new":
+        return {} if cases.clean(fields)["title"] else "Give the investigation a title."
+    case = cases.load(req.app.data_dir, want) if re.fullmatch(cases.CASE_ID, want) else None
+    if case is None:
+        return "That investigation no longer exists."
+    if case.get("status") == "closed":
+        return "This investigation is closed; reopen it before adding data."
+    return case
+
+
+def _refuse(req, message: str, case, upload_open: bool = False):
+    """Show the form again with ``message``: the same kind of form the person came from."""
+    return page(req, message, upload_open=upload_open, case=case if isinstance(case, dict) else None)
+
+
+def _case_start(req, case: dict | None, fields: dict, source: dict, what: str) -> str | None:
+    """Create the case (when new) and record that an analysis of it is starting; its id."""
+    if case is None:
+        return None
+    data_dir = req.app.data_dir
+    case_id = case.get("id") or cases.create(data_dir, cases.clean(fields))["id"]
+    cases.start_analysis(data_dir, case_id, source, what)
+    return case_id
+
+
 def _report_details(fields: dict) -> dict:
     return runname.clean(fields.get("report_name"), fields.get("report_description"), fields.get("report_network"))
+
+
+def _remember(app, fields: dict) -> dict:
+    """Keep what was typed (shown again after a refusal); the report block for results.json."""
+    report = _report_details(fields)
+    extra = cases.clean(fields) if fields.get("case") == "new" else {}
+    app.last_report = {**report, **{k: extra[k] for k in ("severity", "ticket", "owner") if k in extra}}
+    return report
 
 
 def _config(req, nets: str, skip_copies: bool = False):
@@ -134,19 +258,33 @@ def _config(req, nets: str, skip_copies: bool = False):
     return cfg
 
 
-def _analyze(req, run_id: str, files: list[str], nets: str, report: dict, skip_copies: bool = False):
-    """Analyze ``files`` into run ``run_id`` and open its page; on a problem the person can fix,
-    show it on the upload page and drop the run folder."""
+def _analyze(req, run_id: str, files: list[str], nets: str, report: dict, skip_copies: bool = False,
+             case_id: str | None = None):
+    """Analyze ``files`` into run ``run_id`` and open its page (or its case's page); on a problem
+    the person can fix, show it on the upload page and drop the run folder. A case keeps the
+    failure on its timeline and opens, so nothing typed into it is lost."""
     root = req.app.run_root(run_id)
+    data_dir = req.app.data_dir
     try:
         run(files, os.path.join(root, "out"), _config(req, nets, skip_copies), workdir=root, report=report)
     except UserError as exc:
         shutil.rmtree(root, ignore_errors=True)
+        if case_id:
+            cases.fail_analysis(data_dir, case_id, str(exc))
+            req.app.last_report = {}
+            return req.redirect(f"/cases/{case_id}/")
         return page(req, str(exc))
     except Exception:
         traceback.print_exc()          # the run folder is kept for a look at what went wrong
+        if case_id:
+            cases.fail_analysis(data_dir, case_id, "see the server console for details")
+            req.app.last_report = {}
+            return req.redirect(f"/cases/{case_id}/")
         return page(req, "The analysis failed; see the server console for details.")
     req.app.last_report = {}           # a new analysis starts with empty report details
+    if case_id:
+        cases.finish_analysis(data_dir, case_id, [run_id])
+        return req.redirect(f"/cases/{case_id}/")
     req.redirect(f"/runs/{run_id}/")
 
 
@@ -175,16 +313,26 @@ def analyze_upload(req):
     if not app.csrf_ok(fields.get("csrf", "")):
         shutil.rmtree(tmp_root, ignore_errors=True)
         return req.send_text(403, "Forbidden")
-    report = app.last_report = _report_details(fields)
+    report = _remember(app, fields)
+    case = _form_case(req, fields)
+    if isinstance(case, str):
+        shutil.rmtree(tmp_root, ignore_errors=True)
+        return _refuse(req, case, {} if fields.get("case") == "new" else None, upload_open=True)
     if not parts:
         shutil.rmtree(tmp_root, ignore_errors=True)
-        return page(req, "Please choose at least one telemetry file and one scan file.", upload_open=True)
+        return _refuse(req, "Please choose at least one telemetry file and one scan file.", case, upload_open=True)
     run_id = runname.new_run(app.data_dir, report["name"])
     os.rmdir(app.run_root(run_id))
     os.rename(tmp_root, app.run_root(run_id))
     files = [os.path.join(app.run_root(run_id), os.path.relpath(path, tmp_root)) for _, path in parts]
+    earlier = cases.earlier_evidence(app.data_dir, case) if case else []
+    case_id = _case_start(req, case, fields, {"kind": "upload", "run": run_id, "files": list(files)},
+                          f"Analysis started on {len(files)} uploaded file{'s' if len(files) != 1 else ''}"
+                          + (" and the evidence already in the case" if earlier else ""))
+    if earlier:
+        files += [f for f in input_files(earlier, app.data_dir) if f not in files]
     return _analyze(req, run_id, files, fields.get("internal_nets", ""), report,
-                    fields.get("skip_copies") == "1")
+                    fields.get("skip_copies") == "1", case_id)
 
 
 def _safe_name(i, fname):
@@ -243,24 +391,29 @@ def _analyze_folder(req, form: dict, iocs: list[str], tmp_root: str | None):
     raw = form.get("path", "").strip().strip('"').strip("'")
     folder = folders.resolve(raw)
     app.last_path = raw
-    app.last_report = report = _report_details(form)
+    report = _remember(app, form)
+    case = _form_case(req, form)
+    if isinstance(case, str):
+        return _refuse(req, case, {} if form.get("case") == "new" else None)
     if not raw:
-        return page(req, "Choose a folder first: click Browse… and pick one, or type its full path.")
+        return _refuse(req, "Choose a folder first: click Browse… and pick one, or type its full path.", case)
     if not os.path.isdir(folder):
-        return page(req, f"Folder not found: {raw}. Use the full path, for example {folders.path_example()}.")
+        return _refuse(req, f"Folder not found: {raw}. Use the full path, for example {folders.path_example()}.", case)
     if saved.is_report_folder(folder):
-        return _open_report(req, folder)
+        return _open_report(req, folder, case, form)
     if resources.busy():
-        return page(req, BUSY_MESSAGE)
+        return _refuse(req, BUSY_MESSAGE, case)
     if sites.find(folder):
         if iocs:
-            return page(req, "A folder with a sites list can't take an IOC CSV from Options yet: "
-                             "put the IOC CSV in the folder instead, or clear the IOC CSV field.")
-        return _analyze_sites(req, folder, form)
+            return _refuse(req, "A folder with a sites list can't take an IOC CSV from Options yet: "
+                                "put the IOC CSV in the folder instead, or clear the IOC CSV field.", case)
+        return _analyze_sites(req, folder, form, case)
     data_dir = os.path.realpath(app.data_dir) + os.sep
     files = [f for f in input_files([folder], app.data_dir) if not os.path.realpath(f).startswith(data_dir)]
     if not files:
-        return page(req, f"No files found in {folder}.")
+        return _refuse(req, f"No files found in {folder}.", case)
+    earlier = [p for p in (cases.earlier_evidence(app.data_dir, case) if case else [])
+               if os.path.realpath(p) != os.path.realpath(folder)]
     run_id = runname.new_run(app.data_dir, report["name"])
     root = app.run_root(run_id)
     if tmp_root:
@@ -269,31 +422,51 @@ def _analyze_folder(req, form: dict, iocs: list[str], tmp_root: str | None):
         files += [os.path.join(root, os.path.relpath(p, tmp_root)) for p in iocs]
     else:
         os.makedirs(os.path.join(root, "in"))
+    for f in input_files(earlier, app.data_dir):    # Add data: the case's earlier evidence too
+        if f not in files:
+            files.append(f)
     with open(os.path.join(root, "in", "SOURCE.txt"), "w", encoding="utf-8") as fh:
         fh.write(f"Read in place from {folder}\n" + "\n".join(files) + "\n")
+    case_id = _case_start(req, case, form, {"kind": "folder", "path": folder},
+                          f"Analysis started on {folder}" + (" and the evidence already in the case" if earlier else ""))
     return _analyze(req, run_id, files, form.get("internal_nets", ""), report,
-                    form.get("skip_copies") == "1")
+                    form.get("skip_copies") == "1", case_id)
 
 
-def _analyze_sites(req, folder: str, form: dict):
+def _analyze_sites(req, folder: str, form: dict, case: dict | None = None):
     """A folder with a sites list: one report per site, named and with its network from the list,
-    then a comparison of them, which opens when it's ready (sites.py)."""
+    then a comparison of them, which opens when it's ready (sites.py). In a case, every site's
+    analysis and the comparison are filed in it, and the case opens instead."""
     app = req.app
+    case_id = _case_start(req, case, form, {"kind": "sites", "path": folder},
+                          f"Analysis started on the sites listed in {folder}")
     try:
-        _, cid = sites.analyze(app.data_dir, folder, _config(req, form.get("internal_nets", ""),
-                                                             form.get("skip_copies") == "1"),
-                               log=lambda m: print(m, file=sys.stderr))
+        runs, cid = sites.analyze(app.data_dir, folder, _config(req, form.get("internal_nets", ""),
+                                                                form.get("skip_copies") == "1"),
+                                  log=lambda m: print(m, file=sys.stderr))
     except UserError as exc:
+        if case_id:
+            cases.fail_analysis(app.data_dir, case_id, str(exc))
+            app.last_report = {}
+            return req.redirect(f"/cases/{case_id}/")
         return page(req, str(exc))
     except Exception:
         traceback.print_exc()          # the run folders are kept for a look at what went wrong
+        if case_id:
+            cases.fail_analysis(app.data_dir, case_id, "see the server console for details")
+            app.last_report = {}
+            return req.redirect(f"/cases/{case_id}/")
         return page(req, "The analysis failed; see the server console for details.")
     app.last_report = {}
+    if case_id:
+        cases.finish_analysis(app.data_dir, case_id, list(runs), cid)
+        return req.redirect(f"/cases/{case_id}/")
     req.redirect(f"/compare/{cid}/")
 
 
-def _open_report(req, folder: str):
-    """Rebuild a completed report's pages from its output folder, without reanalyzing."""
+def _open_report(req, folder: str, case: dict | None = None, form: dict | None = None):
+    """Rebuild a completed report's pages from its output folder, without reanalyzing. In a case,
+    the reopened report is filed in it as an analysis."""
     app, root = req.app, None
     try:
         res, data = saved.load_folder(folder)
@@ -309,6 +482,12 @@ def _open_report(req, folder: str):
         if root:
             shutil.rmtree(root, ignore_errors=True)
         return page(req, "The saved report could not be opened; see the server console for details.")
+    if case is not None:
+        case_id = _case_start(req, case, form or {}, {"kind": "report", "path": folder},
+                              f"Saved report filed from {folder}")
+        cases.finish_analysis(app.data_dir, case_id, [run_id])
+        app.last_report = {}
+        return req.redirect(f"/cases/{case_id}/")
     req.redirect(f"/runs/{run_id}/")
 
 

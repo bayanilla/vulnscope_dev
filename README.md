@@ -105,7 +105,14 @@ If detection guesses a format wrong, force it with `--format file.csv=paloalto`.
 
 ## Analyze your data
 
-On the upload page:
+The start page lists your **investigations**. Click **New investigation**, give it a title, point
+it at a folder (or upload files) and click **Create case and analyze folder**. Severity, network,
+ticket, owner and scope are optional. The case opens on **Triage** when the analysis is done: its
+page links to the results and the Explorer, keeps notes and a timeline, and **Add data** analyzes
+more evidence together with what the case already has. A case moves Intake → Analysis → Triage →
+Remediation → Report & close.
+
+To analyze without a case, use **Analyze files** (`/analyze`). On that page:
 
 1. Optionally fill in **Report details** to name the run and its network. These label the reports
    and group runs in Compare reports.

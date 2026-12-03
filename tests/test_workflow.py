@@ -391,7 +391,7 @@ class EndToEndTests(Base):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             boundary = uuid.uuid4().hex
-            with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/") as resp:
+            with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/analyze") as resp:
                 token = re.search(r'name="csrf" value="([^"]+)"', resp.read().decode())[1]
             body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{token}\r\n").encode()
             for p in self.samples:
@@ -425,7 +425,7 @@ class EndToEndTests(Base):
             telemetry = next(p for p in self.samples if p.endswith("zeek_conn.log"))
             with open(telemetry, "rb") as fh:
                 payload = fh.read()
-            with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/") as resp:
+            with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/analyze") as resp:
                 token = re.search(r'name="csrf" value="([^"]+)"', resp.read().decode())[1]
             body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{token}\r\n"
                     f"--{boundary}\r\nContent-Disposition: form-data; name=\"telemetry\"; "
@@ -447,7 +447,7 @@ class EndToEndTests(Base):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             base = f"http://127.0.0.1:{srv.server_port}"
-            with urllib.request.urlopen(base + "/") as resp:
+            with urllib.request.urlopen(base + "/analyze") as resp:
                 page = resp.read().decode()
             csrf = re.search(r'name="csrf" value="([^"]+)"', page)[1]
             folder = os.path.dirname(self.samples[0])
@@ -477,7 +477,7 @@ class EndToEndTests(Base):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             base = f"http://127.0.0.1:{srv.server_port}"
-            with urllib.request.urlopen(base + "/") as resp:
+            with urllib.request.urlopen(base + "/analyze") as resp:
                 page = resp.read().decode()
             self.assertIn('id="browse"', page)
             csrf = re.search(r'name="csrf" value="([^"]+)"', page)[1]

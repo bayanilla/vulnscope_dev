@@ -10,10 +10,16 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /` | The upload page. |
-| `POST /analyze-folder` | Analyzes a folder in place (multipart: `path`, optional `internal_nets`, `ioc_archive` IOC CSV, `skip_copies=1` and the `report_*` fields). A completed report's output folder (with `results.json`) is reopened instead, without reanalyzing; a folder with a `sites.csv` is analyzed one report per site and then compared. |
+| `GET /` | Investigations: every case with its phase, status, severity and network (query `q` searches, `show=active\|attention\|closed\|all` filters). |
+| `GET /cases/new` | The analysis form as a new investigation. Both of its forms carry `case=new`. |
+| `GET /cases/<id>/` | A case: phase, analyses, details, notes and timeline. Case ids look like `VS-2026-014`. |
+| `GET /cases/<id>/add` | The analysis form, adding evidence to that case (both forms carry `case=<id>`). |
+| `POST /cases/<id>/notes` | Adds a note to the case's timeline (form: `note`). |
+| `POST /cases/<id>/phase` | Moves the case on (form: `phase`, `triage` or `remediation`). |
+| `GET /analyze` | The analysis form without a case (the old upload page). |
+| `POST /analyze-folder` | Analyzes a folder in place (multipart: `path`, optional `internal_nets`, `ioc_archive` IOC CSV, `skip_copies=1`, the `report_*` fields and `case`: `new` with the `case_*` fields to create an investigation, or a case id to add data to it; the case's page opens afterwards). A completed report's output folder (with `results.json`) is reopened instead, without reanalyzing; a folder with a `sites.csv` is analyzed one report per site and then compared. |
 | `POST /folder-kind` | Whether `path` is a completed report's output folder (JSON `{"report": true}`); the page then labels its button Open report. |
-| `POST /analyze` | Analyzes uploaded files (multipart: `folder`, `telemetry`, `scans`, `ioc_archive`, optional `internal_nets`, `skip_copies=1` and the `report_*` fields). |
+| `POST /analyze` | Analyzes uploaded files (multipart: `folder`, `telemetry`, `scans`, `ioc_archive`, optional `internal_nets`, `skip_copies=1`, the `report_*` fields and `case` as above). |
 | `POST /browse` | Lists the subfolders of `path` for the in-page folder picker. |
 | `POST /pick-folder` | Opens the macOS Choose Folder dialog (native runs on a Mac only). |
 | `POST /locate-folder` | Finds a folder picked in the browser among the shared folders, from its `name` and sample file names, sizes and times. |
@@ -31,6 +37,9 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `GET /compare` | The Compare reports page: saved runs to choose from, and earlier comparisons. |
 | `POST /compare` | Compares the ticked runs (multipart: `run_<id>=1` per run, optional `net_<id>` network names, `crosscheck=1`, `ioc_csv` files) and redirects to the result. |
 | `GET /compare/<time>/` | A saved comparison; `comparison.json`, `ioc_overlap.csv`, `vulnerability_overlap.csv`, and the all-networks Explorer `explorer.html` with its data `explorer.json` under it. |
+
+Cases are saved as `<data folder>/cases/<id>/case.json` plus an append-only `timeline.jsonl`; each
+analysis stays an ordinary run, and the case lists its run IDs.
 
 Run IDs are the report name (or 16 hex characters) and the time, such as
 `Plant-3-November_2026-11-01_09-00-00`. Paths under `/runs/<id>/` are confined to that run's output folder.

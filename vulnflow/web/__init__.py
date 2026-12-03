@@ -1,6 +1,10 @@
 """Local upload page (standard library only).
 
-GET  /            upload form
+GET  /            Investigations: every case, its phase and status (see vulnflow/cases.py)
+GET  /cases/new   the analysis form as a new investigation (title and evidence required)
+GET  /cases/<id>/ a case: phase, analyses, notes and timeline; /cases/<id>/add adds data to it
+POST /cases/<id>/notes, /cases/<id>/phase  add a note; move the case from Triage to Remediation
+GET  /analyze     the analysis form without a case
 POST /analyze     run the workflow on the uploaded files
 POST /analyze-folder  analyze a folder on this machine in place; a completed report's output
                   folder is reopened instead, without reanalyzing
@@ -19,7 +23,7 @@ GET/POST /settings     choose the AI provider and enter its API key (kept in mem
 
 Layout: server.py starts it; app.py holds what the server remembers; handler.py is the HTTP
 plumbing (gate, CSRF, bodies, responses); routes.py maps paths to views; one module per page:
-upload, folders, runs, settings, branding_page, compare_page (the comparison itself is
+cases_page, upload, folders, runs, settings, branding_page, compare_page (the comparison itself is
 compare.py).
 """
 from .runs import SAVED_SANDBOX

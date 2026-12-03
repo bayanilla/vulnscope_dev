@@ -140,13 +140,13 @@ class BrandingTests(unittest.TestCase):
 
     def test_branding_page_saves_name_and_logo(self):
         s = self._server()
-        self.assertIn('href="/branding"', s.request("GET", "/")[1])
+        self.assertIn('href="/branding"', s.request("GET", "/analyze")[1])
         status, _, _ = self._post(s, {"csrf": s.token(), "prefix": "Ford", "logo_size": "small"},
                                   [("logo", "ford.png", png())])
         self.assertEqual(status, 303)
         self.assertEqual(branding.product_name(), "Ford VulnScope")
         self.assertEqual(branding.load().logo_size, "small")
-        page = s.request("GET", "/")[1]
+        page = s.request("GET", "/analyze")[1]
         self.assertIn("<title>Ford VulnScope</title>", page)
         self.assertIn('class="brand-logo logo-small" src="data:image/png;base64,', page)
 

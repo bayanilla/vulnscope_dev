@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import re
 
+from ..cases import CASE_ID
 from ..runname import RUN_ID
-from . import branding_page, compare_page, folders, runs, settings, upload
+from . import branding_page, cases_page, compare_page, folders, runs, settings, upload
 
 
 def _table(rows):
@@ -14,7 +15,11 @@ def _table(rows):
 
 
 GET = _table([
-    (r"/(?:index\.html)?", upload.page),
+    (r"/(?:index\.html)?", cases_page.home),
+    (r"/analyze/?", upload.analyze_page),
+    (r"/cases/new/?", cases_page.new),
+    (rf"/cases/({CASE_ID})/?", cases_page.view),
+    (rf"/cases/({CASE_ID})/add/?", cases_page.add_data),
     (r"/settings", settings.view),
     (r"/branding", branding_page.view),
     (rf"/runs/({RUN_ID})/(.*)", runs.get),
@@ -24,6 +29,8 @@ GET = _table([
 
 POST = _table([
     (r"/analyze", upload.analyze_upload),
+    (rf"/cases/({CASE_ID})/notes", cases_page.note),
+    (rf"/cases/({CASE_ID})/phase", cases_page.phase),
     (r"/analyze-folder", upload.analyze_folder),
     (r"/folder-kind", upload.folder_kind),
     (r"/browse", folders.browse),

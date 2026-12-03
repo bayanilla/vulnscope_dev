@@ -56,7 +56,7 @@ class WebReportNameTests(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.shutdown)
         base = f"http://127.0.0.1:{srv.server_port}"
-        with urllib.request.urlopen(base + "/") as resp:
+        with urllib.request.urlopen(base + "/analyze") as resp:
             page = resp.read().decode()
         self.assertIn('id="report_name"', page)
         self.assertIn('id="report_description"', page)
@@ -98,7 +98,7 @@ class WebReportNameTests(unittest.TestCase):
             text = resp.read().decode()
         self.assertIn('<span id="report-name" title="Case 42.', text)
         self.assertIn(">Plant 3 &lt;review&gt;</span>", text)
-        with urllib.request.urlopen(base + "/") as resp:       # the next analysis starts empty
+        with urllib.request.urlopen(base + "/analyze") as resp:       # the next analysis starts empty
             self.assertIn('id="report_name" type="text" name="report_name" value=""', resp.read().decode())
 
     def test_unnamed_folder_run_keeps_id_plus_timestamp(self):

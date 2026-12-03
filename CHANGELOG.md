@@ -6,6 +6,17 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **Investigations.** The start page is now a list of investigations, each with its phase
+  (Intake, Analysis, Triage, Remediation, Report & close), status, severity and network. **New
+  investigation** needs only a title and the evidence (a folder read in place, or uploads, as
+  before); severity, network or site, ticket, owner and scope are optional. The case is saved when
+  it's created and opens when its analysis is done, on Triage. A case page lists its analyses with
+  links to the results and the Explorer, takes notes, keeps a timeline, and moves from Triage to
+  Remediation. **Add data** analyzes new evidence together with what the case already has, as a new
+  analysis; earlier ones stay. A failed analysis keeps the case and says what went wrong. The old
+  form is still there as **Analyze files** (`/analyze`) for work that doesn't need a case. Cases are
+  plain files under `<data folder>/cases/`; runs are unchanged. See [API.md](API.md).
+
 - **Big reports open faster and in far less memory.** A host's long lists (outside addresses,
   internal peers, second hops) are now packed per host inside `explorer.html` and unpacked when
   the host is opened, not all at once when the page opens. On a 1 GB test set with 2,000 hosts the

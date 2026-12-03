@@ -53,7 +53,7 @@ class SavedRunTests(unittest.TestCase):
         return resp.status, data, resp
 
     def post_folder(self, folder, action="/analyze-folder"):
-        token = re.search(r'name="csrf" value="([^"]+)"', self.request("GET", "/")[1])[1]
+        token = re.search(r'name="csrf" value="([^"]+)"', self.request("GET", "/analyze")[1])[1]
         body = urllib.parse.urlencode({"csrf": token, "path": folder})
         return self.request("POST", action, body, {"Content-Type": "application/x-www-form-urlencoded"})
 
@@ -94,7 +94,7 @@ class SavedRunTests(unittest.TestCase):
         self.assertEqual(json.loads(self.request("GET", here + "results.json")[1]), json.loads(self.results))
 
     def test_page_can_tell_a_report_folder_from_a_data_folder(self):
-        token = re.search(r'name="csrf" value="([^"]+)"', self.request("GET", "/")[1])[1]
+        token = re.search(r'name="csrf" value="([^"]+)"', self.request("GET", "/analyze")[1])[1]
 
         def kind(path, csrf=token):
             status, body, _ = self.request("POST", "/folder-kind", json.dumps({"csrf": csrf, "path": path}),

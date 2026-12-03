@@ -46,7 +46,7 @@ class UploadOptionsTests(unittest.TestCase):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         self.base = f"http://127.0.0.1:{srv.server_port}"
-        self.csrf = re.search(r'name="csrf" value="([^"]+)"', self.get("/")[1])[1]
+        self.csrf = re.search(r'name="csrf" value="([^"]+)"', self.get("/analyze")[1])[1]
         self.opener = urllib.request.build_opener(_NoRedirect)
 
     def get(self, path):
@@ -67,7 +67,7 @@ class UploadOptionsTests(unittest.TestCase):
 
     # -- the upload page ------------------------------------------------------------------------
     def test_upload_page_has_options_and_folded_upload(self):
-        _, page, _ = self.get("/")
+        _, page, _ = self.get("/analyze")
         self.assertNotIn('<nav class="modes"', page)          # incident cases moved to vulnscope_incident
         self.assertNotIn('href="/investigate"', page)
         self.assertIn('id="shared-options"', page)
