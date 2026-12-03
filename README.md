@@ -93,6 +93,7 @@ can edit; see [Diagrams](ARCHITECTURE.md#diagrams).
 | Palo Alto | TRAFFIC and THREAT | Sessions and IPS alerts |
 | Suricata | EVE JSON | IDS alerts |
 | AWS VPC Flow Logs | Text with or without a header, CloudWatch and Athena exports, local Parquet; plain or `.gz` | Connections, with both directions of a session joined |
+| Microsoft Defender for Endpoint | `DeviceNetworkEvents` and `DeviceNetworkInfo`: Defender portal CSV, Microsoft Sentinel / Log Analytics CSV or JSON, Graph `runHuntingQuery` JSON, streaming API (Event Hub / storage) records; plain or `.gz` | Connections, plus the process, command line and account behind each one and device names |
 | Flow records | nfdump, SIEM CSV exports | Connections |
 | Packet captures | `.pcap`, `.pcapng`, plain or `.gz` | Run through Zeek offline |
 | Nessus | `.nessus` or CSV | Vulnerability findings |

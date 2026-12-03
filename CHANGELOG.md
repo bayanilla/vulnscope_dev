@@ -23,6 +23,16 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
   form is still there as **Analyze files** (`/analyze`) for work that doesn't need a case. Cases are
   plain files under `<data folder>/cases/`; runs are unchanged. See [API.md](API.md).
 
+- **Microsoft Defender for Endpoint network events.** `DeviceNetworkEvents` and `DeviceNetworkInfo`
+  exports are read as their own format (`mde`): CSV from the Defender portal or Microsoft Sentinel,
+  Graph `runHuntingQuery` JSON, and streaming API records from an Event Hub or storage account.
+  Connections join the map, Timeline, Investigate and Attack paths like any other traffic, with
+  direction taken from each row's ActionType. Each host card gets an **Endpoint** section: which
+  processes and accounts made its connections, their command lines, listening ports opened and
+  Defender's protocol signals; each connection example names its process and account. Device names
+  label hosts that have no scan name. Defender logs no byte counts, so these sessions show 0 bytes.
+  Process hashes and remote host names are matched against the IOC list. Sample:
+  `samples/mde_endpoint_network/`.
 - **Big reports open faster and in far less memory.** A host's long lists (outside addresses,
   internal peers, second hops) are now packed per host inside `explorer.html` and unpacked when
   the host is opened, not all at once when the page opens. On a 1 GB test set with 2,000 hosts the

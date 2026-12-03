@@ -541,7 +541,7 @@ class BundledSamplesTests(unittest.TestCase):
         root = os.path.join(os.path.dirname(__file__), "..", "samples")
         self.assertEqual(sorted(name for name in os.listdir(root) if os.path.isdir(os.path.join(root, name))),
                          ["artex_ai_agentic_intrusion", "compare_two_companies", "cyberstrike_ai_fortigate_intrusion",
-                              "gootloader_seo_poisoning", "hosts_onprem_and_aws",
+                              "gootloader_seo_poisoning", "hosts_onprem_and_aws", "mde_endpoint_network",
                           "scan_and_telemetry", "telemetry_only"])
         with tempfile.TemporaryDirectory() as output:
             full_files = _input_files([os.path.join(root, "scan_and_telemetry")], output)

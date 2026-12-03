@@ -23,6 +23,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 
 from .correlate import LATERAL_PORTS, Config, _Net
+from .endpoint import gather
 from .store import naive, utc
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -218,6 +219,7 @@ def build(res: dict, ds, cfg: Config | None = None, cap: int | None | str = "set
         alerts[t.dst_ip][t.src_ip].append(t)
         if net.internal(t.src_ip) and not net.internal(t.dst_ip):
             alerts[t.src_ip][t.dst_ip].append(t)     # internal host set off an alert going out (e.g. a beacon)
+    ep = gather(ds)        # process, command line and account per connection (Defender for Endpoint)
     ot_by_host = defaultdict(list)
     ot_counts = defaultdict(int)
     for event in ds.ot_events:
@@ -300,7 +302,7 @@ def build(res: dict, ds, cfg: Config | None = None, cap: int | None | str = "set
         ev = ("likely" if any(i["confidence"] == "corroborated" for r in fl for i in r["indicators"])
               else "lead" if any(r["indicators"] for r in fl) else "")
         sc = traffic_scanners.get(ip)
-        name = (h or {}).get("hostname", "") or ("Vulnerability scanner" if ip in scanners else
+        name = (h or {}).get("hostname", "") or ep.names.get(ip, "") or ("Vulnerability scanner" if ip in scanners else
                                                  "" if not sc else
                                                  "Expected scanner" + (f": {sc['name']}" if sc["name"] else "")
                                                  if sc["expected"] else "Scanner (review)")
@@ -340,7 +342,7 @@ def build(res: dict, ds, cfg: Config | None = None, cap: int | None | str = "set
                           "out_tries": o.sessions if o else 0, "in_tries": i.sessions if i else 0,
                           "ports_out": sorted(o.ports if ok else o.tried)[:8] if o else [],
                           "ports_in": sorted(i.ports if ok else i.tried)[:8] if i else [],
-                          "connection_examples": [],
+                          "connection_examples": [], **({"procs": ep.pair_procs(ip, other)} if ep else {}),
                           "p": est["p"], "band": ("Unknown" if telemetry_only else _band(est["p"])) if ok else "None", "why": est["why"]})
         peers.sort(key=lambda p: (-p["p"], p["band"] == "None", -(p["out"] + p["in"]),
                                   -(p["out_tries"] + p["in_tries"]), p["ip"]))
@@ -385,6 +387,9 @@ def build(res: dict, ds, cfg: Config | None = None, cap: int | None | str = "set
                          for r in findings.get(ip, [])],
             "blast": blast,
         }
+        card = ep.card(ip) if ep else None
+        if card:
+            focus[ip]["endpoint"] = card
 
     # overview edges: internal pairs touching at least one node we keep
     # Past MAX_NODES, draw the riskiest hosts: evidence first, then priority and score. Sorting by
@@ -433,7 +438,7 @@ def build(res: dict, ds, cfg: Config | None = None, cap: int | None | str = "set
                         "out_sessions": back.sessions if back else 0,
                         "out_established": back.established if back else 0,
                         "out_ports": sorted(back.tried)[:8] if back else [],
-                        "connection_examples": [],
+                        "connection_examples": [], **({"procs": ep.pair_procs(ip, src)} if ep else {}),
                         "alerts": len(open_al), "alerts_blocked": len(al) - len(open_al),
                         "alerts_in": sum(t.src_ip == src for t in al),
                         "alert_examples": [{"src_ip": t.src_ip, "dst_ip": t.dst_ip,
@@ -522,6 +527,11 @@ def build(res: dict, ds, cfg: Config | None = None, cap: int | None | str = "set
             a["connection_examples"] = ex.get((a["ip"], ip), []) + ex.get((ip, a["ip"]), [])
         for q in _example_rows(f["peers"], f["peers_total"], cap):
             q["connection_examples"] = ex.get((ip, q["ip"]), []) + ex.get((q["ip"], ip), [])
+    if ep:
+        for f in shown.values():
+            for row in f["attackers"] + f["peers"]:
+                for example in row["connection_examples"]:
+                    ep.annotate(example)
     if contacts:
         contacts.finish(contacts_path)
     s = res["summary"]
@@ -894,7 +904,7 @@ def _json_parts(data: dict):
 # (vf_data.js, vfHost). Opening a big report then costs what the map costs, not what every card costs.
 # In the first block the host keeps its short fields and "~": [outside addresses, internal peers] in its
 # lists, so the page can tell a host whose lists are still packed and how long they are.
-LAZY_KEYS = ("attackers", "peers", "hop2", "ot_events")
+LAZY_KEYS = ("attackers", "peers", "hop2", "ot_events", "endpoint")
 HOST_TAG = '<script class="vf-host" type="application/octet-stream" data-host="%s">'
 _HOST = re.compile(r'<script class="vf-host" type="application/octet-stream" data-host="([^"]*)">([^<]*)</script>')
 
