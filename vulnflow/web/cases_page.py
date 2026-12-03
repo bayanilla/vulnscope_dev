@@ -4,8 +4,10 @@ forms in upload.py; the case files are handled in vulnflow/cases.py."""
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
+import threading
 from datetime import datetime
 
 from .. import cases
@@ -38,7 +40,8 @@ table.cases tr:last-child td{border-bottom:0}
 .minibar i.done{background:var(--accent)}.minibar i.now{background:var(--fg)}
 .meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;color:var(--muted);font-size:.9rem;margin-top:8px}
 ol.stepper{list-style:none;margin:16px 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
-ol.stepper li{display:flex;flex-direction:column;gap:4px;font-size:.9rem;color:var(--muted)}
+ol.stepper li{display:flex;flex-direction:column;gap:4px;font-size:.9rem;color:var(--muted);min-width:0;overflow-wrap:anywhere;hyphens:manual}
+@media (max-width:560px){ol.stepper li{font-size:.72rem}}
 ol.stepper li::before{content:"";height:6px;border-radius:3px;background:var(--line)}
 ol.stepper li.done::before{background:var(--accent)}ol.stepper li.now{color:var(--fg);font-weight:600}
 ol.stepper li.now::before{background:var(--fg)}
@@ -58,6 +61,14 @@ ul.timeline li.note span{white-space:pre-wrap}ul.timeline li.note span::before{c
 .stages{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}.stages span{font-size:.8rem;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
 .stages span.done{color:var(--accent);border-color:var(--accent)}.stages span.now{color:var(--fg);border-color:var(--fg);font-weight:600}
 .bar{height:6px;background:var(--line);border-radius:3px;min-width:80px}.bar i{display:block;height:6px;border-radius:3px;background:var(--accent)}
+table.leads{display:table;width:100%;border-collapse:collapse;margin:0;font-size:.9rem}
+table.leads td,table.leads th{border:0;border-top:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+table.leads th{color:var(--muted);font-weight:500;border-top:0}
+table.leads form{display:inline}button.link{background:none;border:0;padding:0;margin:0;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline}
+.tag{display:inline-block;font-size:.75rem;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);margin:2px 4px 0 0}
+.tag.hot{color:#f59e0b;border-color:#f59e0b}
+.card select{padding:6px 8px;font:inherit;min-height:36px;width:100%;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:var(--radius)}
+.card label.f{display:block;font-weight:600;margin:8px 0 4px}
 table.src{display:table;width:100%;border-collapse:collapse;margin:0;font-size:.9rem}table.src td,table.src th{border:0;border-top:1px solid var(--line);padding:7px 8px;text-align:left}
 """
 
@@ -233,6 +244,124 @@ def _analyses(req, case: dict) -> str:
     return f'<ul class="plain">{"".join(items)}</ul>'
 
 
+LEADS = 5
+_leads_cache: dict[str, tuple[float, list[dict]]] = {}
+_leads_lock = threading.Lock()
+
+
+def leads(out: str, limit: int = LEADS) -> list[dict]:
+    """The hosts to look at first in an analysis: those with indicators of compromise, then by
+    priority and score. Read from its results.json once per change of the file."""
+    path = os.path.join(out, "results.json")
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return []
+    with _leads_lock:
+        hit = _leads_cache.get(path)
+    if hit and hit[0] == mtime:
+        return hit[1][:limit]
+    try:
+        with open(path, encoding="utf-8") as fh:
+            hosts = json.load(fh).get("hosts") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    keep = [h for h in hosts if isinstance(h, dict) and h.get("host")
+            and (h.get("indicators") or h.get("priority") in ("P1", "P2") or h.get("internet_exposed"))]
+    keep.sort(key=lambda h: (not h.get("indicators"), h.get("priority") or "P9", -(h.get("max_score") or 0), h["host"]))
+    top = [{k: h.get(k) for k in ("host", "hostname", "priority", "max_score", "indicators", "internet_exposed", "findings")}
+           for h in keep[:20]]
+    with _leads_lock:
+        _leads_cache[path] = (mtime, top)
+    return top[:limit]
+
+
+def _why(h: dict) -> str:
+    bits = []
+    if h.get("indicators"):
+        bits.append(f'{h["indicators"]} indicator match{"es" if h["indicators"] != 1 else ""}')
+    if h.get("internet_exposed"):
+        bits.append("reachable from the internet")
+    if h.get("priority"):
+        bits.append(f'{h["priority"]}, score {h.get("max_score") or 0:g}')
+    return ", ".join(bits)
+
+
+def _pin_form(app, case_id: str, host: str, why: str, unpin: bool = False) -> str:
+    return (f'<form method="post" action="/cases/{case_id}/{"unpin" if unpin else "pin"}">'
+            f'<input type="hidden" name="csrf" value="{app.csrf}"><input type="hidden" name="host" value="{html.escape(host)}">'
+            + ("" if unpin else f'<input type="hidden" name="why" value="{html.escape(why)}">')
+            + f'<button type="submit" class="link">{"Unpin" if unpin else "Pin to case"}</button></form>')
+
+
+def _leads_card(req, case: dict) -> str:
+    """Start here: the top hosts of the latest analysis, each with Explorer links and a pin."""
+    app, case_id = req.app, case["id"]
+    pinned = {p.get("host"): p for p in case.get("pins") or []}
+    latest = next((r for r in reversed(case.get("analyses") or []) if os.path.isdir(app.run_out(r))), None)
+    rows = []
+    top = leads(app.run_out(latest)) if latest else []
+    explorer = latest and os.path.exists(os.path.join(app.run_out(latest), "explorer.html"))
+    closed = case.get("status") == "closed"
+
+    def links(host: str) -> str:
+        if not explorer:
+            return ""
+        q = html.escape(host)
+        return (f'<a href="/runs/{latest}/explorer.html#host={q}" target="_blank" rel="noopener">Host</a> · '
+                f'<a href="/runs/{latest}/explorer.html#investigate={q}" target="_blank" rel="noopener">Investigate</a>')
+
+    for p in case.get("pins") or []:
+        host = p.get("host", "")
+        rows.append(f'<tr><td><b>{html.escape(host)}</b> <span class="tag hot">Pinned</span>'
+                    f'<div class="hint">{html.escape(p.get("why") or "")}</div></td><td>{links(host)}</td>'
+                    f'<td>{"" if closed else _pin_form(app, case_id, host, "", unpin=True)}</td></tr>')
+    for h in top:
+        if h["host"] in pinned:
+            continue
+        why = _why(h)
+        name = f' <span class="hint">{html.escape(h["hostname"])}</span>' if h.get("hostname") else ""
+        tags = [(h["priority"], h["priority"] == "P1")] if h.get("priority") else []
+        tags += [("IOC match", True)] if h.get("indicators") else []
+        tags += [("Internet-facing", False)] if h.get("internet_exposed") else []
+        tags = "".join(f'<span class="tag{" hot" if hot else ""}">{html.escape(t)}</span>' for t, hot in tags)
+        rows.append(f'<tr><td><b>{html.escape(h["host"])}</b>{name}<div>{tags}</div></td><td>{links(h["host"])}</td>'
+                    f'<td>{"" if closed else _pin_form(app, case_id, h["host"], why)}</td></tr>')
+    if not rows:
+        if not latest:
+            return ""
+        return ('<section class="card"><h2>Start here</h2><p class="hint">No host stands out in the latest analysis: '
+                'no indicator matches, nothing P1 or P2 or reachable from the internet. Open its Results to look further.</p></section>')
+    return ('<section class="card"><h2>Start here: top leads</h2>'
+            '<p class="hint">From the latest analysis: indicator matches first, then priority. Pin the hosts that matter '
+            'to keep them on the case.</p>'
+            f'<table class="leads"><tbody>{"".join(rows)}</tbody></table></section>')
+
+
+def _close_card(req, case: dict) -> str:
+    app, case_id = req.app, case["id"]
+    if case.get("status") == "closed":
+        outcome = cases.OUTCOMES.get(case.get("outcome") or "", "")
+        summary = "".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>"
+                          for p in (case.get("summary") or "").split("\n\n") if p.strip())
+        return (f'<section class="card"><h2>Closed: {html.escape(outcome)}</h2>{summary}'
+                f'<p class="hint">Closed {_when(case.get("closed"))}.</p>'
+                f'<form method="post" action="/cases/{case_id}/reopen"><input type="hidden" name="csrf" value="{app.csrf}">'
+                '<button type="submit" class="btn secondary">Reopen</button></form></section>')
+    if case.get("phase") != "remediation":
+        return ""
+    options = '<option value="">Choose…</option>' + "".join(
+        f'<option value="{k}">{html.escape(v)}</option>' for k, v in cases.OUTCOMES.items())
+    return (f'<section class="card" id="close"><h2>Close the case</h2>'
+            f'<form method="post" action="/cases/{case_id}/close"><input type="hidden" name="csrf" value="{app.csrf}">'
+            f'<label class="f" for="outcome">Outcome</label><select id="outcome" name="outcome" required>{options}</select>'
+            f'<label class="f" for="summary">Summary</label>'
+            f'<textarea id="summary" name="summary" rows="3" maxlength="{cases.DESCRIPTION_MAX}" '
+            'placeholder="What was found and what was done about it"></textarea>'
+            '<div class="btnrow" style="justify-content:flex-end;margin-top:8px"><button type="submit" class="btn">Close case</button></div>'
+            '</form></section>')
+
+
 def view(req, case_id: str, error: str = ""):
     """GET /cases/<id>/: the case: phase, analyses, details, notes and timeline."""
     case = _case_or_404(req, case_id)
@@ -242,7 +371,8 @@ def view(req, case_id: str, error: str = ""):
     at = cases.PHASE_KEYS.index(phase) if phase in cases.PHASE_KEYS else 0
     steps = "".join(
         f'<li class="{"done" if k < at or phase == "closed" else "now" if k == at else ""}"'
-        f'{" aria-current=step" if k == at else ""}>{label}</li>' for k, (_, label) in enumerate(cases.PHASES))
+        f'{" aria-current=step" if k == at else ""}>{label.replace("Remediation", "Remedi&shy;ation")}</li>'
+        for k, (_, label) in enumerate(cases.PHASES))
     meta = [_pill(status), f'{html.escape(case.get("severity", ""))} severity']
     for key, label in (("network", ""), ("owner", "Owner: "), ("ticket", "Ref: ")):
         if case.get(key):
@@ -278,9 +408,10 @@ def view(req, case_id: str, error: str = ""):
             '<div class="cols"><div class="main">'
             + (f'<section class="card"><h2>Analysis running</h2><div id="job" aria-live="polite">{_job_html(case)}</div></section>'
                if running else "")
+            + ("" if running else _leads_card(req, case))
             + f'<section class="card"><h2>Analyses</h2>{_analyses(req, case)}</section>'
             + (f'<section class="card"><h2>What happened and what is in scope</h2>{about}</section>' if about else "")
-            + '</div><aside>'
+            + '</div><aside>' + ("" if running else _close_card(req, case)) +
             f'<section class="card"><h2><label for="note">Add a note</label></h2>'
             f'<form method="post" action="/cases/{case_id}/notes"><input type="hidden" name="csrf" value="{app.csrf}">'
             f'<textarea id="note" name="note" rows="3" maxlength="{cases.NOTE_MAX}" placeholder="What you found, decided or still need to check"></textarea>'
@@ -338,3 +469,34 @@ def phase(req, case_id: str):
     except cases.CaseError as exc:
         return view(req, case_id, str(exc))
     req.redirect(f"/cases/{case_id}/")
+
+
+def _act(req, case_id: str, do):
+    form = _post(req, case_id)
+    if form is None:
+        return
+    try:
+        do(form)
+    except cases.CaseError as exc:
+        return view(req, case_id, str(exc))
+    req.redirect(f"/cases/{case_id}/")
+
+
+def pin(req, case_id: str):
+    """POST /cases/<id>/pin: keep a host on the case as a lead."""
+    _act(req, case_id, lambda f: cases.pin(req.app.data_dir, case_id, f.get("host", ""), f.get("why", "")))
+
+
+def unpin(req, case_id: str):
+    """POST /cases/<id>/unpin."""
+    _act(req, case_id, lambda f: cases.unpin(req.app.data_dir, case_id, f.get("host", "")))
+
+
+def close(req, case_id: str):
+    """POST /cases/<id>/close: outcome and summary; the case goes to Report & close."""
+    _act(req, case_id, lambda f: cases.close(req.app.data_dir, case_id, f.get("outcome", ""), f.get("summary", "")))
+
+
+def reopen(req, case_id: str):
+    """POST /cases/<id>/reopen: back to Remediation (or Intake if it has no analysis)."""
+    _act(req, case_id, lambda f: cases.reopen(req.app.data_dir, case_id))

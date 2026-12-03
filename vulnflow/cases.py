@@ -249,3 +249,57 @@ def case_of_run(data_dir: str, run_id: str) -> dict | None:
 def unfiled_runs(data_dir: str, run_ids: list[str]) -> list[str]:
     filed = {r for c in all_cases(data_dir) for r in c.get("analyses") or []}
     return [r for r in run_ids if r not in filed]
+
+
+# -- leads, closing ---------------------------------------------------------------------------
+def pin(data_dir: str, case_id: str, host: str, why: str = ""):
+    """Keep a host on the case as a lead (shown on its page until unpinned)."""
+    host = _line(host, 100)
+    if not host:
+        raise CaseError("Nothing to pin.")
+    added = []
+
+    def change(c):
+        pins = c.setdefault("pins", [])
+        if not any(p.get("host") == host for p in pins):
+            pins.append({"host": host, "why": _line(why, 300), "at": now()})
+            added.append(host)
+    update(data_dir, case_id, change)
+    if added:
+        log(data_dir, case_id, f"Pinned {host} as a lead")
+
+
+def unpin(data_dir: str, case_id: str, host: str):
+    removed = []
+
+    def change(c):
+        before = len(c.get("pins") or [])
+        c["pins"] = [p for p in c.get("pins") or [] if p.get("host") != host]
+        if len(c["pins"]) != before:
+            removed.append(host)
+    update(data_dir, case_id, change)
+    if removed:
+        log(data_dir, case_id, f"Unpinned {host}")
+
+
+def close(data_dir: str, case_id: str, outcome: str, summary: str):
+    """Close the case with its outcome (asked only now) and a closing summary."""
+    if outcome not in OUTCOMES:
+        raise CaseError("Choose the outcome.")
+    summary = _text(summary, DESCRIPTION_MAX)
+
+    def change(c):
+        if c.get("status") == "processing":
+            raise CaseError("Wait for the analysis to finish before closing the case.")
+        c.update(phase="closed", status="closed", closed=now(), outcome=outcome, summary=summary)
+    update(data_dir, case_id, change)
+    log(data_dir, case_id, f"Closed: {OUTCOMES[outcome]}" + (f". {summary}" if summary else ""))
+
+
+def reopen(data_dir: str, case_id: str):
+    def change(c):
+        if c.get("status") != "closed":
+            raise CaseError("This case is not closed.")
+        c.update(phase="remediation" if c.get("analyses") else "intake", status="open", closed=None)
+    update(data_dir, case_id, change)
+    log(data_dir, case_id, "Reopened")

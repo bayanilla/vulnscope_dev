@@ -71,6 +71,34 @@ class CaseFileTests(unittest.TestCase):
             with self.assertRaises(cases.CaseError):
                 cases.set_phase(self.data, cid, bad)
 
+    def test_pin_close_and_reopen(self):
+        cid = cases.create(self.data, {"title": "Leads"})["id"]
+        cases.pin(self.data, cid, "10.0.1.10", "2 indicator matches")
+        cases.pin(self.data, cid, "10.0.1.10", "again")                 # once only
+        self.assertEqual([p["host"] for p in cases.load(self.data, cid)["pins"]], ["10.0.1.10"])
+        cases.unpin(self.data, cid, "10.0.1.10")
+        self.assertEqual(cases.load(self.data, cid)["pins"], [])
+        with self.assertRaises(cases.CaseError):
+            cases.close(self.data, cid, "maybe", "")
+        cases.update(self.data, cid, lambda c: c.update(status="processing"))
+        with self.assertRaises(cases.CaseError):
+            cases.close(self.data, cid, "benign", "")
+        cases.update(self.data, cid, lambda c: c.update(status="open", analyses=["r1"]))
+        cases.close(self.data, cid, "benign", "Backup traffic.")
+        c = cases.load(self.data, cid)
+        self.assertEqual((c["phase"], c["status"], c["outcome"], c["summary"]), ("closed", "closed", "benign", "Backup traffic."))
+        self.assertIsNotNone(c["closed"])
+        with self.assertRaises(cases.CaseError):
+            cases.start_analysis(self.data, cid, {}, "x")
+        cases.reopen(self.data, cid)
+        c = cases.load(self.data, cid)
+        self.assertEqual((c["phase"], c["status"], c["closed"]), ("remediation", "open", None))
+        with self.assertRaises(cases.CaseError):
+            cases.reopen(self.data, cid)
+        texts = [e["text"] for e in cases.timeline(self.data, cid)]
+        self.assertIn("Closed: Benign or expected activity. Backup traffic.", texts)
+        self.assertEqual(texts[0], "Reopened")
+
     def test_bad_ids_and_damaged_files(self):
         self.assertIsNone(cases.load(self.data, "../etc"))
         self.assertIsNone(cases.load(self.data, "VS-2026-999"))
@@ -241,6 +269,31 @@ class CasePageTests(unittest.TestCase):
         case = cases.load(self.data, cid)
         self.assertEqual((len(case["analyses"]), case["phase"]), (2, "remediation"))
         self.assertEqual(len(case["sources"]), 1)
+
+        # leads from the latest analysis, pinned to the case; then close and reopen
+        from vulnflow.web.cases_page import leads
+        top = leads(os.path.join(self.data, case["analyses"][-1], "out"))
+        self.assertTrue(top)
+        host = top[0]["host"]
+        page = self.get(f"/cases/{cid}/")[1]
+        self.assertIn("Start here: top leads", page)
+        self.assertIn(f'explorer.html#investigate={host}', page)
+        self.assertIn('<h2>Close the case</h2>', page)
+        self.assertEqual(self.post(f"/cases/{cid}/pin", {"host": host, "why": "beacons out"}, csrf=False)[0], 403)
+        self.assertEqual(self.post(f"/cases/{cid}/pin", {"host": host, "why": "beacons out"})[0], 303)
+        page = self.get(f"/cases/{cid}/")[1]
+        self.assertIn("Pinned</span>", page)
+        self.assertIn("beacons out", page)
+        self.assertIn("Choose the outcome.", self.post(f"/cases/{cid}/close", {"outcome": ""})[1])
+        self.assertEqual(self.post(f"/cases/{cid}/close", {"outcome": "remediated", "summary": "Patched <host>"})[0], 303)
+        page = self.get(f"/cases/{cid}/")[1]
+        self.assertIn("Closed: Confirmed, remediated", page)
+        self.assertIn("Patched &lt;host&gt;", page)
+        self.assertNotIn(f'href="/cases/{cid}/add"', page)
+        self.assertNotIn(cid, self.get("/")[1])                         # not closed is the default list
+        self.assertIn(cid, self.get("/?show=closed")[1])
+        self.assertEqual(self.post(f"/cases/{cid}/reopen", {})[0], 303)
+        self.assertEqual(cases.load(self.data, cid)["phase"], "remediation")
 
     def test_failed_analysis_keeps_the_case(self):
         empty = os.path.join(self.tmp, "junk")

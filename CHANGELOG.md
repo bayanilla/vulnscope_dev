@@ -15,7 +15,10 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
   the page; the case moves to Triage when it is done. A case's analysis that finds another one
   running waits its turn instead of being refused. A case page lists its analyses with
   links to the results and the Explorer, takes notes, keeps a timeline, and moves from Triage to
-  Remediation. **Add data** analyzes new evidence together with what the case already has, as a new
+  Remediation. **Start here: top leads** shows the hosts of the latest analysis to look at first
+  (indicator matches, then priority, with Explorer links); the analyst can pin hosts to the case.
+  In Remediation the case is closed with its outcome (remediated, risk accepted, benign,
+  inconclusive) and a summary, and can be reopened. **Add data** analyzes new evidence together with what the case already has, as a new
   analysis; earlier ones stay. A failed analysis keeps the case and says what went wrong. The old
   form is still there as **Analyze files** (`/analyze`) for work that doesn't need a case. Cases are
   plain files under `<data folder>/cases/`; runs are unchanged. See [API.md](API.md).
