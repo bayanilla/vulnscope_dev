@@ -94,6 +94,7 @@ can edit; see [Diagrams](ARCHITECTURE.md#diagrams).
 | Suricata | EVE JSON | IDS alerts |
 | AWS VPC Flow Logs | Text with or without a header, CloudWatch and Athena exports, local Parquet; plain or `.gz` | Connections, with both directions of a session joined |
 | AWS CloudTrail | S3 delivery (`.json.gz`, one `Records` array per file), JSON arrays, JSON lines, console CSV | API calls on its own table: built-in rules flag risky calls, callers are tied to hosts and flow logs, and the Explorer adds an AWS account node. Works with CloudTrail alone |
+| Microsoft Defender for Endpoint | `DeviceNetworkEvents` and `DeviceNetworkInfo`: Defender portal CSV, Microsoft Sentinel / Log Analytics CSV or JSON, Graph `runHuntingQuery` JSON, streaming API (Event Hub / storage) records; plain or `.gz` | Connections, plus the process, command line and account behind each one and device names |
 | Flow records | nfdump, SIEM CSV exports | Connections |
 | Packet captures | `.pcap`, `.pcapng`, plain or `.gz` | Run through Zeek offline |
 | Nessus | `.nessus` or CSV | Vulnerability findings |
@@ -106,7 +107,14 @@ If detection guesses a format wrong, force it with `--format file.csv=paloalto`.
 
 ## Analyze your data
 
-On the upload page:
+The start page lists your **investigations**. Click **New investigation**, give it a title, point
+it at a folder (or upload files) and click **Create case and analyze folder**. Severity, network,
+ticket, owner and scope are optional. The case opens on **Triage** when the analysis is done: its
+page links to the results and the Explorer, keeps notes and a timeline, and **Add data** analyzes
+more evidence together with what the case already has. A case moves Intake → Analysis → Triage →
+Remediation → Report & close.
+
+To analyze without a case, use **Analyze files** (`/analyze`). On that page:
 
 1. Optionally fill in **Report details** to name the run and its network. These label the reports
    and group runs in Compare reports.

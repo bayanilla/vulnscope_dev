@@ -1748,11 +1748,16 @@ function renderRows(rows, q) {
 function connectionExamples(items, total) {
   if (!items || !items.length) return '';
   const endpoint = (ip, port) => `${esc(ip)}:${port == null ? '?' : esc(port)}`;
+  let lastCmd = '';      // a command line is shown once, not again for each connection it made in a row
+  const cmd = c => { if (!c || c === lastCmd) return ''; lastCmd = c; return `<code class="cmdline">${esc(c)}</code>`; };
   return `<div class="conn-examples">${items.map(f =>
     `<div class="conn-line"><span class="conn-path">${endpoint(f.src_ip, f.src_port)} → ${endpoint(f.dst_ip, f.dst_port)}</span>` +
     ` · ${esc(f.proto || 'transport unknown')}${f.app ? ` · logged app/service: ${esc(f.app)}` : ''}` +
     `${f.action !== 'allow' ? ` · ${esc(f.action)}` : !f.established ? ' · not completed' : ''}` +
-    `${f.source ? ` <span class="conn-source">(${esc(f.source)})</span>` : ''}</div>`).join('')}` +
+    `${f.source ? ` <span class="conn-source">(${esc(f.source)})</span>` : ''}` +
+    (f.endpoint ? `<div class="conn-proc">${esc(f.endpoint.device ? f.endpoint.device + ': ' : '')}<b>${esc(f.endpoint.process || 'unknown process')}</b>` +
+      `${f.endpoint.user ? ' · ' + esc(f.endpoint.user) : ''}${f.endpoint.url ? ' · ' + esc(f.endpoint.url) : ''}` +
+      cmd(f.endpoint.cmd) + '</div>' : '') + '</div>').join('')}` +
     (total > items.length ? `<div class="conn-more">${total} sessions total; representative distinct tuples shown.</div>` : '') +
     '</div>';
 }
@@ -1774,6 +1779,30 @@ function otExamples(items, total) {
         `${e.source ? ` · ${esc(e.source)}` : ''}</div>`;
     }).join('') + (total > items.length ?
       `<div class="conn-more">Showing ${items.length} of ${total} industrial records. See normalized/ot_events.jsonl for all records.</div>` : '');
+}
+// Defender for Endpoint: the programs and accounts behind this host's connections, its listening
+// ports and Defender's protocol signals. Only hosts that ran the Defender sensor have this.
+function endpointSection(E) {
+  if (!E) return '';
+  const procs = (E.processes || []).map(p =>
+    `<details class="ep-proc"><summary><b>${esc(p.process || 'unknown process')}</b>${p.user ? ` <span class="ep-user">${esc(p.user)}</span>` : ''}` +
+    `<span class="lk">${p.out ? '→ ' + p.out : ''}${p.out && p.in ? '  ' : ''}${p.in ? '← ' + p.in : ''}${p.failed ? ' · ' + p.failed + ' failed' : ''}</span></summary>` +
+    `<div class="ip-detail">${p.remotes} address${p.remotes === 1 ? '' : 'es'}${p.ports.length ? ' · ports ' + esc(p.ports.join(', ')) : ''}` +
+    `${p.parent ? ' · started by ' + esc(p.parent) : ''}${p.integrity ? ' · ' + esc(p.integrity) + ' integrity' : ''}` +
+    `${p.first ? `<br>${esc(p.first.slice(0, 19).replace('T', ' '))} to ${esc((p.last || '').slice(0, 19).replace('T', ' '))} UTC` : ''}` +
+    `${p.domains.length ? '<br>Names: ' + esc(p.domains.join(', ')) : ''}` +
+    `${p.top_remotes.length ? '<br>Busiest: ' + p.top_remotes.map(ip => D.focus[ip] ? `<button type="button" class="go" data-go="${esc(ip)}">${esc(shown(ip))}</button>` : esc(shown(ip))).join(', ') : ''}` +
+    `${p.folder ? `<br><span class="ep-path">${esc(p.folder)}</span>` : ''}${p.sha1 ? `<br><span class="ep-path">SHA1 ${esc(p.sha1)}</span>` : ''}` +
+    p.cmds.map(c => `<code class="cmdline">${esc(c)}</code>`).join('') + '</div></details>').join('');
+  const listen = (E.listen || []).map(l => `${esc(l.port)}/${esc(l.proto || '?')} ${esc(l.process || '')}${l.user ? ' (' + esc(l.user) + ')' : ''}`);
+  const sig = (E.signals || []).map(x => `<div class="ot-record"><b>${esc(x.type)}</b> · ${esc(x.process || '')}${x.remote ? ' → ' + esc(x.remote) : ''}` +
+    `${x.ts ? ' · ' + esc(x.ts.slice(0, 19).replace('T', ' ')) : ''}${x.detail ? `<br><span class="conn-path">${esc(x.detail)}</span>` : ''}</div>`).join('');
+  return `<h3>Endpoint: processes and accounts</h3><p class="onward-note">From Microsoft Defender for Endpoint on ` +
+    `${esc((E.devices || []).join(', ') || 'this host')}${(E.macs || []).length ? ' (MAC ' + esc(E.macs.join(', ')) + ')' : ''}: ` +
+    `which program and account made the host's ${E.connections.toLocaleString()} logged connection${E.connections === 1 ? '' : 's'}. Click a process for its command line.</p>` +
+    procs + (E.processes_total > (E.processes || []).length ? `<div class="conn-more">Showing ${E.processes.length} of ${E.processes_total} processes.</div>` : '') +
+    (listen.length ? `<div class="ot-record"><b>Listening ports opened</b><br>${listen.join('<br>')}</div>` : '') +
+    (sig ? `<h3>Defender protocol signals</h3>` + sig : '');
 }
 let iocOnly = false, netFilter = '';
 // host list grouped by subnet (the default), every subnet folded until clicked
@@ -1864,6 +1893,7 @@ function ipRow(kind, item) {
       `${a.dir === 'both' && a.out_sessions ? ' · host also connected out' + (a.out_ports.length ? ' on ' + esc(a.out_ports.join(', ')) : '') : ''}` +
       `${a.dir === 'out' && a.out_ports.length ? ' · ports ' + esc(a.out_ports.join(', ')) : ''}` +
       `${a.signatures.length ? '<br>' + esc(a.signatures.join('; ')) : ''}` +
+      `${(a.procs || []).length ? '<br>Process: ' + esc(a.procs.join('; ')) : ''}` +
       connectionExamples(a.connection_examples, a.sessions + a.out_sessions) +
       (a.connection_examples.length ? '' : alertExamples(a.alert_examples)) + '</div></details>';
   }
@@ -1877,6 +1907,7 @@ function ipRow(kind, item) {
     `<div class="ip-detail">${D.focus[q.ip] ? `<button type="button" class="go" data-go="${esc(q.ip)}">Focus ${esc(nm)}</button> · ` : ''}` +
     `${esc(dir)} ${none ? 'attempts, none completed' : 'completed sessions'}${q.ports_out.length ? ' · ' + (none ? 'tried ' : 'uses ') + esc(q.ports_out.join(', ')) : ''}` +
     `${telemetryOnly ? ' · vulnerability status unknown' : pd.scanned ? ' · worst ' + esc(pd.sev || 'none') : ' · not scanned'}` +
+    `${(q.procs || []).length ? '<br>Process: ' + esc(q.procs.join('; ')) : ''}` +
     connectionExamples(q.connection_examples, q.out_tries + q.in_tries) +
     `<ul class="why">${q.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div></details>`;
 }
@@ -2006,6 +2037,7 @@ function renderPanel(id) {
     (COMBINED ? sharedSection(id, d) : '') +
     cloudSection(id) +
     `<p class="direction-note">Recorded direction: source/originator → destination/responder. Ports are source → destination; ? means the log did not provide a port. Logged application labels appear only when supplied.</p>` +
+    endpointSection(F.endpoint) +
     ipSection('atk', 'North / south: outside addresses') +
     ipSection('peer', telemetryOnly ? 'East / west: observed internal connections' : 'East / west: internal hosts · blast radius if exploited') + hop2 +
     otExamples(F.ot_events, F.ot_events_total) +

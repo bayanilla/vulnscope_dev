@@ -26,6 +26,9 @@ Choose one of the folders directly under `samples/`:
 - `artex_ai_agentic_intrusion/` and `cyberstrike_ai_fortigate_intrusion/` replay public reporting on two
   agentic offensive frameworks (ARTEX and CyberStrikeAI) against fictional companies, as Zeek, Suricata
   and Nessus data. See [the agentic framework samples](#the-agentic-offensive-framework-samples-artex-ai-and-cyberstrike-ai) below.
+- `mde_endpoint_network/` is Microsoft Defender for Endpoint network data (`DeviceNetworkEvents`,
+  `DeviceNetworkInfo`, and Event Hub streaming records) for a fictional 14-device company, with the
+  process, command line and account behind each connection. See its own README.
 
 On the upload page, choose either subfolder under **Analyze files with VulnScope** and click
 **Analyze folder**. The scan-backed folder's executive report, technical report, and Explorer show

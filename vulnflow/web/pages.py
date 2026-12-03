@@ -17,6 +17,20 @@ button{margin-top:18px;padding:8px 16px;cursor:pointer}
 button.secondary{background:transparent;color:var(--fg);border:1px solid var(--line)}"""
 
 
+NAV_CSS = """.topnav{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 18px;padding:0 0 10px;border-bottom:1px solid var(--line)}
+.topnav a{color:var(--muted);text-decoration:none;padding:4px 0}.topnav a:hover{color:var(--fg)}
+.topnav a[aria-current=page]{color:var(--fg);font-weight:600;border-bottom:2px solid var(--accent)}"""
+NAV = [("cases", "/", "Investigations"), ("new", "/cases/new", "New investigation"),
+       ("analyze", "/analyze", "Analyze files"), ("compare", "/compare", "Compare reports")]
+
+
+def nav(active: str = "") -> str:
+    """The links along the top of the server's own pages; ``active`` marks the current one."""
+    current = ' aria-current="page"'
+    links = "".join(f'<a href="{href}"{current if key == active else ""}>{text}</a>' for key, href, text in NAV)
+    return f'<nav class="topnav" aria-label="Main">{links}</nav>'
+
+
 def asset(name: str) -> str:
     """A file from vulnflow/static, inlined into a page (pages work offline and load nothing else)."""
     with open(os.path.join(STATIC, name), encoding="utf-8") as fh:

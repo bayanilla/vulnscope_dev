@@ -38,7 +38,7 @@ class _Server:
         return resp.status, data, resp
 
     def token(self):
-        return re.search(r'name="csrf" value="([^"]+)"', self.request("GET", "/")[1])[1]
+        return re.search(r'name="csrf" value="([^"]+)"', self.request("GET", "/analyze")[1])[1]
 
     def close(self):
         self.srv.shutdown()

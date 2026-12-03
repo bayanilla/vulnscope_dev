@@ -38,7 +38,7 @@ class AnalysisErrorTests(unittest.TestCase):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         base = f"http://127.0.0.1:{srv.server_port}"
-        with urllib.request.urlopen(base + "/") as resp:
+        with urllib.request.urlopen(base + "/analyze") as resp:
             csrf = re.search(r'name="csrf" value="([^"]+)"', resp.read().decode())[1]
         body = urllib.parse.urlencode({"csrf": csrf, "path": self.folder, **form}).encode()
         with urllib.request.urlopen(urllib.request.Request(base + "/analyze-folder", data=body)) as resp:

@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import tempfile
+from collections.abc import Callable
 
 from . import netmap, pcap, resources, runname, scanners
 from .correlate import Config, correlate
@@ -21,7 +22,8 @@ def run(paths: list[str], outdir: str, cfg: Config | None = None,
         article_previews: bool = True,
         article_preview_cache: str | None = None,
         workdir: str | None = None,
-        report: dict | None = None) -> tuple[dict, dict[str, str]]:
+        report: dict | None = None,
+        progress: Callable[[dict], None] | None = None) -> tuple[dict, dict[str, str]]:
     """``workdir`` holds the run's Parquet batches and DuckDB file (default: system temp,
     or $VULNSCOPE_WORKDIR); it is deleted when the run finishes.
 
@@ -29,8 +31,13 @@ def run(paths: list[str], outdir: str, cfg: Config | None = None,
     first. ``VULNSCOPE_OFFLINE=1`` turns off every outbound lookup (article previews).
 
     ``report`` is the optional {"name", "description", "network"} the analyst gave the run; it is
-    stored in results.json and shown at the top of the reports and in the Explorer."""
+    stored in results.json and shown at the top of the reports and in the Explorer.
+
+    ``progress``, if given, is told where the run is: {"stage": "read"} once the analysis slot is
+    held, {"stage": "file", "file", "format", "kept"} as each input file is read, then
+    {"stage": "correlate"} and {"stage": "report"} (the web page's progress for a case)."""
     cfg = cfg or Config()
+    tell = progress or (lambda event: None)
     check_internal_nets(cfg.internal_nets)           # a typo here would otherwise fail after loading
     if offline():
         article_previews = False
@@ -48,6 +55,7 @@ def run(paths: list[str], outdir: str, cfg: Config | None = None,
     overrides = overrides or {}
     captures = [path for path in paths if path not in archive_paths and _is_capture(path, overrides)]
     with resources.job_slot():               # one heavy analysis at a time (VULNSCOPE_MAX_JOBS)
+        tell({"stage": "read"})
         budget = resources.plan(workdir=workdir)
         for warning in budget.warnings:
             print(f"warning: {warning}", file=sys.stderr)
@@ -63,14 +71,17 @@ def run(paths: list[str], outdir: str, cfg: Config | None = None,
                 capture_logs, capture_stats = pcap.convert(captures, zeek_dir)
             inputs = [path for path in paths if path not in archive_paths and path not in captures]
             ds = load(inputs + capture_logs, overrides,
-                      workdir=workdir, skew_seconds=cfg.dedup_skew_seconds, budget=budget)
+                      workdir=workdir, skew_seconds=cfg.dedup_skew_seconds, budget=budget,
+                      on_file=lambda s: tell({"stage": "file", "file": s.file, "format": s.fmt, "kept": s.kept}))
             ds.stats[:0] = capture_stats
         finally:
             if zeek_dir:
                 shutil.rmtree(zeek_dir, ignore_errors=True)
         try:
+            tell({"stage": "correlate"})
             return _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache, networks,
-                        runname.clean(*((report or {}).get(k) for k in ("name", "description", "network"))))
+                        runname.clean(*((report or {}).get(k) for k in ("name", "description", "network"))),
+                        tell)
         except Exception as exc:
             friendly = resources.explain(exc, budget)
             if friendly is not None:
@@ -126,7 +137,8 @@ def _is_capture(path: str, overrides: dict[str, str]) -> bool:
     return forced == "pcap" or (forced is None and pcap.is_pcap(path))
 
 
-def _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache, networks=(), report=None):
+def _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache, networks=(), report=None,
+         tell=lambda event: None):
     if not ds.flows and not ds.threats and not ds.cloud_events:
         raise UserError("No network telemetry was provided (or none could be parsed). "
                          "Add Zeek conn.log, Palo Alto traffic/threat logs, IDS alerts, a flow CSV "
@@ -151,6 +163,7 @@ def _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache
         res["ioc_archive"] = {"files": [s.file for s in archive_stats],
                               "indicators": len(archive), "matches": len(res["ioc_matches"])}
     res["config"]["normalized_copies"] = cfg.normalized_copies
+    tell({"stage": "report"})
     return res, write_all(res, ds, outdir, copies=cfg.normalized_copies)
 
 

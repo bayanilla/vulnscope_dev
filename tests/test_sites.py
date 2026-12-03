@@ -221,7 +221,7 @@ class WebSitesTests(unittest.TestCase):
         return resp.status, data, resp
 
     def csrf(self):
-        return re.search(r'name="csrf" value="([^"]+)"', self.request("GET", "/")[1])[1]
+        return re.search(r'name="csrf" value="([^"]+)"', self.request("GET", "/analyze")[1])[1]
 
     def kind(self, path):
         status, body, _ = self.request("POST", "/folder-kind", json.dumps({"csrf": self.csrf(), "path": path}),
@@ -234,7 +234,7 @@ class WebSitesTests(unittest.TestCase):
         return self.request("POST", "/analyze-folder", body, {"Content-Type": "application/x-www-form-urlencoded"})
 
     def test_page_says_what_a_sites_list_does(self):
-        page = self.request("GET", "/")[1]
+        page = self.request("GET", "/analyze")[1]
         self.assertIn('id="sites-msg"', page)
         self.assertIn("<code>sites.csv</code>", page)
 

@@ -196,7 +196,7 @@ class UploadPageWhileBusy(unittest.TestCase):
         t.start()
         base = f"http://127.0.0.1:{server.server_port}/"
         try:
-            with urllib.request.urlopen(base) as resp:
+            with urllib.request.urlopen(base + "analyze") as resp:
                 csrf = re.search(r'name="csrf" value="([^"]+)"', resp.read().decode())[1]
             body = urllib.parse.urlencode({"csrf": csrf, "path": tmp}).encode()
             req = urllib.request.Request(base + "analyze-folder", body, headers={"Origin": base.rstrip("/")})
