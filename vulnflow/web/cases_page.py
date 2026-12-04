@@ -363,7 +363,7 @@ def _close_card(req, case: dict) -> str:
 
 
 def view(req, case_id: str, error: str = ""):
-    """GET /cases/<id>/: the case: phase, analyses, details, notes and timeline."""
+    """GET /cases/<id>/: the case: phase, analyses, details and timeline in the main column; close and notes beside it."""
     case = _case_or_404(req, case_id)
     if case is None:
         return
@@ -411,12 +411,12 @@ def view(req, case_id: str, error: str = ""):
             + ("" if running else _leads_card(req, case))
             + f'<section class="card"><h2>Analyses</h2>{_analyses(req, case)}</section>'
             + (f'<section class="card"><h2>What happened and what is in scope</h2>{about}</section>' if about else "")
+            + f'<section class="card"><h2>Timeline</h2><ul class="plain timeline">{timeline}</ul></section>'
             + '</div><aside>' + ("" if running else _close_card(req, case)) +
             f'<section class="card"><h2><label for="note">Add a note</label></h2>'
             f'<form method="post" action="/cases/{case_id}/notes"><input type="hidden" name="csrf" value="{app.csrf}">'
             f'<textarea id="note" name="note" rows="3" maxlength="{cases.NOTE_MAX}" placeholder="What you found, decided or still need to check"></textarea>'
             '<div class="btnrow" style="justify-content:flex-end;margin-top:8px"><button type="submit" class="btn secondary">Save note</button></div></form></section>'
-            f'<section class="card"><h2>Timeline</h2><ul class="plain timeline">{timeline}</ul></section>'
             '</aside></div>' + (STATUS_SCRIPT if running else ""))
     req.send(200, page(f'{case_id} {case.get("title", "")}', body))
 
