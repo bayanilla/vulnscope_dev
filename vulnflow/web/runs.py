@@ -13,6 +13,7 @@ from ..article_brief import generate_article_briefs
 from ..llm import Analyst, LLMConfig, LLMError, load_results, log_qa, write_brief
 from ..radar import RadarError, lookup as radar_lookup
 from ..report import md_body, save_article_briefs
+from .mappings_page import card as mapping_card
 from .pages import asset, page
 
 # Second CSP for pages of a reopened report (both policies apply). No allow-same-origin: scripts run,
@@ -262,7 +263,8 @@ def index(req, run_id: str, run_dir: str):
     case = cases.case_of_run(req.app.data_dir, run_id)
     in_case = (f'<p class="hint"><a href="/">Investigations</a> / <a href="/cases/{case["id"]}/">{case["id"]} '
                f'{html.escape(case.get("title", ""))}</a></p>' if case else "")
-    body = (f"{chat_style}{in_case}{heading}{network}{about_html}{saved_as}{status}{trigger}{items}{article_ui}{ai}"
+    layouts = mapping_card(req, run_id, results) if reopened is None else ""
+    body = (f"{chat_style}{in_case}{heading}{network}{about_html}{saved_as}{status}{trigger}{items}{layouts}{article_ui}{ai}"
             + (f'<p><a href="/cases/{case["id"]}/">Back to the investigation</a> · ' if case else "<p>")
             + "<a href=\"/\">Investigations</a> · <a href=\"/analyze\">New analysis</a> · "
             "<a href=\"/compare\">Compare with other reports</a></p>"

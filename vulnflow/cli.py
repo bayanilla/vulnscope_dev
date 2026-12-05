@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 
@@ -159,6 +160,71 @@ def _analyze_sites(args) -> int:
     return 0
 
 
+def _mappings(args) -> int:
+    from . import mappings
+    from .parsers import layout as lay
+    if args.action == "list":
+        items = mappings.load_all()
+        if not items:
+            print(f"No saved mappings ({mappings.path()}).")
+        for m in items:
+            cols = ", ".join(f"{f}={c}" for f, c in mappings.describe(mappings.as_layout(m)).items())
+            print(f"{m['id']}  {m.get('name', '')!r}  v{m.get('version', 1)}"
+                  f"{'  RETIRED' if m.get('retired') else ''}\n    {cols}")
+        return 0
+    if args.action == "retire":
+        if mappings.retire(args.target):
+            print(f"Retired {args.target}.")
+            return 0
+        print(f"error: no active mapping {args.target!r}", file=sys.stderr)
+        return 2
+    path = args.target if args.target.endswith(".json") else os.path.join(args.target, "results.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            inputs = json.load(fh).get("inputs", [])
+    except (OSError, ValueError) as exc:
+        print(f"error: {path}: {exc}", file=sys.stderr)
+        return 2
+    guessed = [i for i in inputs if isinstance(i.get("layout"), dict) and i["layout"].get("status") == "guessed"]
+    if args.action == "show":
+        if not guessed:
+            print("No file in this run was read by a guessed layout.")
+        for i in guessed:
+            labels = i["layout"].get("labels", {})
+            print(f"{i['file']}  ({i['layout'].get('mode')}, guessed from values: "
+                  f"{', '.join(i['layout'].get('guessed') or []) or 'none'})")
+            for f in lay.FIELDS:
+                print(f"    {f:<10} {labels.get(f, '-')}")
+        return 0
+    item = next((i for i in guessed if i["file"] == args.file), None)
+    if item is None:
+        print(f"error: no guessed layout for file {args.file!r}; see `vulnflow mappings show {args.target}`",
+              file=sys.stderr)
+        return 2
+    layout = item["layout"]
+    cols = lay.columns(layout)
+    fields = dict(layout.get("fields", {}))
+    for pair in args.set:
+        field, _, col = pair.partition("=")
+        if field not in lay.FIELDS:
+            print(f"error: unknown field {field!r} (one of {', '.join(lay.FIELDS)})", file=sys.stderr)
+            return 2
+        if not col:
+            fields.pop(field, None)
+        elif col not in cols:
+            print(f"error: {col!r} is not a column of {item['file']} ({', '.join(cols)})", file=sys.stderr)
+            return 2
+        else:
+            fields[field] = cols.index(col) if layout["mode"] == "table" else col
+    try:
+        m = mappings.approve(layout, fields, args.name, item["file"])
+    except mappings.MappingError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"Saved {m['id']} ({m['name']!r}, version {m['version']}) in {mappings.path()}.")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="vulnflow", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -298,6 +364,19 @@ def main(argv=None) -> int:
     fb.add_argument("-o", "--out", default="zeek_from_filebeat",
                     help="folder for conn.log, dns.log, ... (Zeek JSON; default zeek_from_filebeat)")
 
+    mp = sub.add_parser("mappings", help="list, approve or retire saved column mappings for log layouts "
+                                         "the fallback reader had to guess")
+    mp.add_argument("action", choices=("list", "show", "approve", "retire"),
+                    help="list saved mappings; show the guessed layouts in an output folder; approve one "
+                         "of them; retire a saved mapping")
+    mp.add_argument("target", nargs="?", default="",
+                    help="show/approve: an output folder (or its results.json); retire: a mapping id")
+    mp.add_argument("--file", default="", help="approve: the input file name, as `show` lists it")
+    mp.add_argument("--name", default="", help="approve: a name for the layout (default: the file name)")
+    mp.add_argument("--set", action="append", default=[], metavar="FIELD=COLUMN",
+                    help="approve: correct a field (repeatable), e.g. src_ip=client or dst_port='column 4'; "
+                         "FIELD= removes it")
+
     args, extra = ap.parse_known_args(argv)
     # Before Python 3.12, `ask OUT --once a question` leaves the words after --once unparsed.
     if extra and args.cmd == "ask" and not any(e.startswith("-") for e in extra):
@@ -313,6 +392,8 @@ def main(argv=None) -> int:
         for stream, n in sorted(counts.items()):
             print(f"{os.path.join(args.out, stream + '.log')}: {n:,} record(s)")
         return 0
+    if args.cmd == "mappings":
+        return _mappings(args)
     if args.cmd == "compare":
         return _compare(args)
     if args.cmd == "compare-sample":

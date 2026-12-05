@@ -96,6 +96,7 @@ can edit; see [Diagrams](ARCHITECTURE.md#diagrams).
 | AWS CloudTrail | S3 delivery (`.json.gz`, one `Records` array per file), JSON arrays, JSON lines, console CSV | API calls on its own table: built-in rules flag risky calls, callers are tied to hosts and flow logs, and the Explorer adds an AWS account node. Works with CloudTrail alone |
 | Microsoft Defender for Endpoint | `DeviceNetworkEvents` and `DeviceNetworkInfo`: Defender portal CSV, Microsoft Sentinel / Log Analytics CSV or JSON, Graph `runHuntingQuery` JSON, streaming API (Event Hub / storage) records; plain or `.gz` | Connections, plus the process, command line and account behind each one and device names |
 | Flow records | nfdump, SIEM CSV exports | Connections |
+| Any other network log | CSV/TSV with or without a header, JSON lines, Elasticsearch `_search` or elasticdump JSON, Kibana CSV, key=value (CEF, LEEF, FortiGate) | Columns worked out from their names (Elastic ECS, OCSF, Splunk CIM, Sentinel ASIM, CEF, LEEF) or their values; used straight away and flagged as a guess. Approve or correct the guess once on the results page and later files with that layout use it. See [Unknown log layouts](docs/UNKNOWN_LOGS.md) |
 | Packet captures | `.pcap`, `.pcapng`, plain or `.gz` | Run through Zeek offline |
 | Nessus | `.nessus` or CSV | Vulnerability findings |
 | IOC list | CSV: `type,indicator[,source_url]` | Exact matches on IPs, domains, URLs, hashes, CVEs, packages |
