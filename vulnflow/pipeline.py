@@ -81,7 +81,7 @@ def run(paths: list[str], outdir: str, cfg: Config | None = None,
             tell({"stage": "correlate"})
             return _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache, networks,
                         runname.clean(*((report or {}).get(k) for k in ("name", "description", "network"))),
-                        tell)
+                        tell, sweep_files=[p for p in inputs if os.path.isfile(p)])
         except Exception as exc:
             friendly = resources.explain(exc, budget)
             if friendly is not None:
@@ -138,7 +138,7 @@ def _is_capture(path: str, overrides: dict[str, str]) -> bool:
 
 
 def _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache, networks=(), report=None,
-         tell=lambda event: None):
+         tell=lambda event: None, sweep_files=()):
     if not ds.flows and not ds.threats and not ds.cloud_events:
         raise UserError("No network telemetry was provided (or none could be parsed). "
                          "Add Zeek conn.log, Palo Alto traffic/threat logs, IDS alerts, a flow CSV "
@@ -155,16 +155,34 @@ def _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache
     if networks:
         _apply_networks(res, ds, networks)
     if archive_paths:
-        res["ioc_matches"] = match_archive(ds, archive, {h["host"] for h in res["hosts"]})
+        swept: list[dict] = []
+        res["ioc_matches"] = match_archive(ds, archive, {h["host"] for h in res["hosts"]},
+                                           files=list(sweep_files) if cfg.ioc_text_sweep else None, sweep=swept,
+                                           internal=_internal(cfg.internal_nets))
         if article_previews:
             from .article_preview import add_previews, read_preview_cache
             cached = read_preview_cache(article_preview_cache) if article_preview_cache else None
             add_previews(res["ioc_matches"], cached)
         res["ioc_archive"] = {"files": [s.file for s in archive_stats],
                               "indicators": len(archive), "matches": len(res["ioc_matches"])}
+        if swept:
+            res["ioc_archive"]["text_sweep"] = swept
     res["config"]["normalized_copies"] = cfg.normalized_copies
     tell({"stage": "report"})
     return res, write_all(res, ds, outdir, copies=cfg.normalized_copies)
+
+
+def _internal(nets):
+    """A test for "this address is in the internal ranges" (for hosts named in a file's text)."""
+    ranges = [ipaddress.ip_network(n, strict=False) for n in nets]
+
+    def test(host: str) -> bool:
+        try:
+            addr = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        return any(addr.version == r.version and addr in r for r in ranges)
+    return test
 
 
 def _apply_networks(res, ds, networks):

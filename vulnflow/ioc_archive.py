@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import csv
+import gzip
 import html
 import ipaddress
 import json
+import os
+import re
 from collections import defaultdict
 from urllib.parse import urlsplit
 
@@ -131,11 +134,13 @@ class Matcher:
         self.scanned = scanned          # related hosts are only ever these (scanned or observed hosts)
         self.seen: dict[tuple[str, str], dict] = {}
 
-    def _record(self, key, hosts, label, n=1):
+    def _record(self, key, hosts, label, n=1, also=lambda host: False):
+        """``also``: hosts that count as related even when not scanned or observed (internal
+        addresses written next to a listed one in a file no reader understood)."""
         if key not in self.archive:
             return
         row = self.seen.setdefault(key, {**self.archive[key], "hosts": set(), "observed": defaultdict(int)})
-        row["hosts"].update(h for h in hosts if h in self.scanned)
+        row["hosts"].update(h for h in hosts if h in self.scanned or also(h))
         row["observed"][label] += n
 
     def flow(self, src: str, dst: str, n: int = 1, label: str = "network session"):
@@ -165,8 +170,163 @@ class Matcher:
                 for _, row in sorted(self.seen.items())]
 
 
-def match_archive(ds, archive: dict, observed_hosts: set[str] | None = None) -> list[dict]:
-    """Exact matches in normalized traffic, findings, and named Zeek fields."""
+# Anything that looks like an address in a file's text. IPv4 is checked as written (with the
+# octets' leading zeros dropped); an IPv6 candidate is checked only when the list has IPv6 entries.
+_IPV4 = re.compile(rb"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
+_IPV6 = re.compile(rb"(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:%\w+)?(?![0-9A-Za-z:])")
+SWEEP_LINE = 1 << 20                     # longest line the sweep reads at once (longer ones are split)
+
+
+def _ipv4(token: bytes) -> str:
+    parts = token.split(b".")
+    if any(len(p) > 3 or int(p) > 255 for p in parts):
+        return ""
+    return ".".join(str(int(p)) for p in parts)
+
+
+def _ipv6(token: bytes) -> str:
+    try:
+        return str(ipaddress.IPv6Address(token.split(b"%")[0].decode()))
+    except ValueError:
+        return ""
+
+
+def _binary(path: str) -> bool:
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(4096)
+    except OSError:
+        return True
+    if head[:2] == b"\x1f\x8b":
+        return False                    # gzip: the text inside is read
+    return b"\x00" in head
+
+
+def _lines(path: str):
+    opener = gzip.open if path.lower().endswith(".gz") else open
+    with opener(path, "rb") as fh:
+        while True:
+            line = fh.readline(SWEEP_LINE)
+            if not line:
+                return
+            yield line
+
+
+SWEEP_LINES = 200_000                    # hit lines looked at for related hosts, per file
+_SRC = ("read_csv($p, columns={'line': 'VARCHAR'}, delim=chr(30), quote='', escape='', header=false, "
+        "auto_detect=false, strict_mode=false, null_padding=true, encoding='latin-1')")
+_V4 = r"[0-9]+(?:\.[0-9]+){3,}"
+_V6 = r"[0-9a-f]*:[0-9a-f:]+"
+
+
+def _line_hits(line: bytes, v4: set, v6: set) -> tuple[set, set]:
+    """(listed addresses on the line, every address on the line), in their compared form."""
+    found = set()
+    if v4 and b"." in line:
+        found.update(a for a in map(_ipv4, _IPV4.findall(line)) if a)
+    if v6 and b":" in line:
+        found.update(a for a in map(_ipv6, _IPV6.findall(line)) if a)
+    return found & (v4 | v6), found
+
+
+def _duck_sweep(path: str, v4: set, v6: set) -> tuple[int, list[bytes], dict]:
+    """DuckDB reads the file on all cores: first which listed addresses occur at all (and how often),
+    then only the lines holding one of those, for Python to read. Returns (lines read, hit lines,
+    {address: occurrences}). Written forms with leading zeros (010.0.0.1) are not found here."""
+    import duckdb
+    forms = {v: v for v in v4}
+    rx = _V4 + ("|" + _V6 if v6 else "")
+    text = "lower(line)" if v6 else "line"
+    con = duckdb.connect()
+    try:
+        con.execute("SET memory_limit = '1GB'")
+        if v6:      # IPv6 is written many ways: every distinct IPv6-looking token is checked in Python
+            for (token,) in con.execute(f"SELECT DISTINCT unnest(regexp_extract_all(lower(line), $rx)) FROM {_SRC}",
+                                        {"p": path, "rx": _V6}).fetchall():
+                canon = _ipv6(token.encode())
+                if canon in v6:
+                    forms[token] = canon
+        con.execute("CREATE TEMP TABLE ioc AS SELECT unnest($forms) AS v", {"forms": sorted(forms) or [""]})
+        total, = con.execute(f"SELECT count(*) FROM {_SRC}", {"p": path}).fetchone()
+        seen = con.execute(f"SELECT v, count(*) FROM (SELECT unnest(regexp_extract_all({text}, $rx)) AS v FROM {_SRC}) "
+                           "SEMI JOIN ioc USING (v) GROUP BY v", {"p": path, "rx": rx}).fetchall()
+        if not seen:
+            return total, [], {}
+        alt = "(?i)(?:^|[^0-9a-f.:])(?:" + "|".join(re.escape(v) for v, _ in seen) + ")(?:$|[^0-9a-f:.]|\\.[^0-9]|\\.$)"
+        rows = con.execute(f"SELECT line FROM {_SRC} WHERE regexp_matches(line, $alt) LIMIT {SWEEP_LINES}",
+                           {"p": path, "alt": alt}).fetchall()
+    finally:
+        con.close()
+    counts: dict = defaultdict(int)
+    for v, n in seen:
+        counts[forms[v]] += n
+    return total, [r[0].encode("latin-1", "replace") for r in rows if r[0]], counts
+
+
+def _py_sweep(path: str):
+    lines = 0
+    hit_lines = []
+    for line in _lines(path):
+        lines += 1
+        hit_lines.append(line)
+        if len(hit_lines) >= 4096:
+            yield lines, hit_lines
+            hit_lines = []
+    yield lines, hit_lines
+
+
+def sweep_files(m: "Matcher", paths: list[str], internal=lambda host: False) -> list[dict]:
+    """Every address written anywhere in the input files, whether a reader understood the file or
+    not, compared with the list's IP indicators. Each hit is counted once per line, labelled with
+    the file it was in; the other addresses on that line that are scanned or observed hosts become
+    its related hosts, and so do internal addresses (``internal``) on that line. Returns what was
+    read, per file, for the report."""
+    v4 = {v for (k, v) in m.archive if k == "ip" and ":" not in v}
+    v6 = {v for (k, v) in m.archive if k == "ip" and ":" in v}
+    done: list[dict] = []
+    if not v4 and not v6:
+        return done
+    for path in paths:
+        name = os.path.basename(path)
+        if _binary(path):
+            done.append({"file": name, "skipped": "not a text file"})
+            continue
+        label = f"line(s) in {name}"
+        entry: dict = {"file": name}
+        try:
+            total, hit_lines, counts = _duck_sweep(path, v4, v6)
+            per_line = [_line_hits(line, v4, v6) for line in hit_lines]
+        except Exception:               # DuckDB could not read it: the slower line-by-line pass
+            total, per_line, counts = 0, [], {}
+            try:
+                for total, chunk in _py_sweep(path):
+                    per_line.extend(h for h in (_line_hits(line, v4, v6) for line in chunk) if h[0])
+            except (OSError, EOFError, gzip.BadGzipFile) as exc:
+                entry["skipped"] = f"stopped early: {exc}"
+        hits = 0
+        lines_per: dict = defaultdict(int)
+        for bad, found in per_line:
+            if not bad:
+                continue
+            hits += 1
+            for value in bad:
+                lines_per[value] += 1
+                m._record(("ip", value), found - {value}, label, 1, also=internal)
+        if len(per_line) >= SWEEP_LINES:   # more lines than were looked at: count the rest as well
+            for value, n in counts.items():
+                if n > lines_per.get(value, 0):
+                    m._record(("ip", value), (), label, n - lines_per.get(value, 0))
+            entry["note"] = f"related hosts taken from the first {SWEEP_LINES:,} matching lines"
+        entry.update({"lines": total, "hits": hits})
+        done.append(entry)
+    return done
+
+
+def match_archive(ds, archive: dict, observed_hosts: set[str] | None = None,
+                  files: list[str] | None = None, sweep: list | None = None,
+                  internal=lambda host: False) -> list[dict]:
+    """Exact matches in normalized traffic, findings, and named Zeek fields; with ``files``, also
+    every address written in those files' text (``sweep`` collects what was read, per file)."""
     m = Matcher(archive, set(ds.scanned_hosts) or (observed_hosts or set()))
     _match_flows(ds, m)
     for event in ds.threats:
@@ -175,6 +335,10 @@ def match_archive(ds, archive: dict, observed_hosts: set[str] | None = None) -> 
         m.finding(finding.host_ip, finding.cves)
     for event in ds.zeek_events:
         m.event(event.stream, event.src_ip, event.dst_ip, event.fields)
+    if files:
+        read = sweep_files(m, files, internal)
+        if sweep is not None:
+            sweep.extend(read)
     return m.matches()
 
 

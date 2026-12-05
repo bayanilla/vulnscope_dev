@@ -1156,6 +1156,29 @@
         },
         "matches": {
           "type": "integer"
+        },
+        "text_sweep": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "lines": {
+                "type": "integer"
+              },
+              "hits": {
+                "type": "integer"
+              },
+              "skipped": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "file"
+            ]
+          }
         }
       },
       "required": [

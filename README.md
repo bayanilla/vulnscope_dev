@@ -102,7 +102,7 @@ can edit; see [Diagrams](ARCHITECTURE.md#diagrams).
 | Any other network log | CSV/TSV with or without a header, JSON lines, Elasticsearch `_search` or elasticdump JSON, Kibana CSV, key=value (CEF, LEEF, FortiGate) | Columns worked out from their names (Elastic ECS, OCSF, Splunk CIM, Sentinel ASIM, CEF, LEEF) or their values; used straight away and flagged as a guess. Approve or correct the guess once on the results page and later files with that layout use it. See [Unknown log layouts](docs/UNKNOWN_LOGS.md) |
 | Packet captures | `.pcap`, `.pcapng`, plain or `.gz` | Run through Zeek offline |
 | Nessus | `.nessus` or CSV | Vulnerability findings |
-| IOC list | CSV: `type,indicator[,source_url]` | Exact matches on IPs, domains, URLs, hashes, CVEs, packages |
+| IOC list | CSV: `type,indicator[,source_url]` | Exact matches on IPs, domains, URLs, hashes, CVEs, packages. IP indicators are also looked for anywhere in the text of every input file, including files and lines no reader understood; those hits show as "line(s) in <file>" (turn off with `--no-ioc-text-sweep`) |
 | Network map | `network_map.csv` (`cidr,name,type`) | Names cloud networks such as AWS VPCs |
 | Known scanners | `known_scanners.csv` (`address,name`) | Labels your own scanners "expected" instead of "review" |
 

@@ -72,3 +72,14 @@ sent anywhere: the general reader makes no network calls and uses no AI.
 * Elastic labels the two sides of a Cisco ASA connection by the "for"/"to" order in the message;
   vulnScope uses Cisco's documented meaning (inbound: the "for" side started it; outbound: the "to"
   side did), so client and server can be the other way round from what Kibana shows.
+
+## IOC addresses in any file
+
+When an IOC list is part of the run, its IP addresses are also looked for in the plain text of every
+input file: logs no reader understood, lines a reader dropped, notes, exports of any kind (plain or
+`.gz`). Each hit is counted once per line and shown in the IOC matches as "N line(s) in <file>",
+next to any sessions the readers found; other scanned or observed hosts written on the same line
+become its related hosts. DuckDB reads the files on all cores (about 100 to 200 MB a second on a
+4-core machine). Limits: an IPv4 address written with leading zeros (`010.0.0.1`) is not found;
+binary files (Parquet, captures, archives other than gzip) are skipped; related hosts come from the
+first 200,000 matching lines of a file. `--no-ioc-text-sweep` turns it off.

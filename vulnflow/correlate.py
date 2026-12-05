@@ -54,6 +54,9 @@ class Config:
     # ot_events.jsonl). They are about as large as the input itself; turning them off saves that
     # much disk on large runs. The small normalized files (findings, alerts, probed) are always written.
     normalized_copies: bool = True
+    # With an IOC list, also look for its IP addresses anywhere in the text of every input file,
+    # including files and lines no reader understood (ioc_archive.sweep_files).
+    ioc_text_sweep: bool = True
 
 
 class _Net:

@@ -17,7 +17,8 @@ def _cfg(a) -> Config:
                   dedup_skew_seconds=None if a.dedup_skew < 0 else a.dedup_skew,
                   network_map=getattr(a, "network_map", None),
                   known_scanners=getattr(a, "known_scanners", None),
-                  normalized_copies=getattr(a, "normalized_copies", True))
+                  normalized_copies=getattr(a, "normalized_copies", True),
+                  ioc_text_sweep=getattr(a, "ioc_text_sweep", True))
 
 
 def _copies_default() -> bool:
@@ -256,6 +257,9 @@ def main(argv=None) -> int:
         p.add_argument("--workdir", metavar="DIR",
                        help="where to write temporary Parquet/DuckDB files (default: system temp "
                             "or $VULNSCOPE_WORKDIR); use a disk with room for large inputs")
+        p.add_argument("--no-ioc-text-sweep", dest="ioc_text_sweep", action="store_false",
+                       help="with an IOC list, compare only the addresses the readers took out of the "
+                            "files, not every address written anywhere in them (faster on very large inputs)")
         p.add_argument("--no-normalized-copies", dest="normalized_copies", action="store_false",
                        default=_copies_default(),
                        help="don't write normalized/flows.csv, zeek_events.jsonl and ot_events.jsonl "

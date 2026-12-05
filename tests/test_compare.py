@@ -57,8 +57,10 @@ class CompareTests(unittest.TestCase):
                 (SEG, [p for p in plant if not p.endswith(".nessus")], {"name": "Segment 6"}),
                 (LAW, goot, {"name": "Law firm intrusion"})):
             out = os.path.join(cls.data, run_id, "out")
+            # Compare searches a report's saved normalized data, not the raw input files, so the
+            # analysis' IOC text sweep (hits in the files' text) is off for the runs compared here.
             with contextlib.redirect_stderr(io.StringIO()):
-                run(paths, out, article_previews=False, report=report)
+                run(paths, out, Config(ioc_text_sweep=False), article_previews=False, report=report)
             cls.folder[run_id] = out
 
     @classmethod
