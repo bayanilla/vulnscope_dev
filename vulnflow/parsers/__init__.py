@@ -4,7 +4,7 @@ from __future__ import annotations
 import gzip
 import os
 
-from . import cisco, cloudtrail, filebeat, generic, juniper, mde, nessus, paloalto, suricata, vpcflow, zeek
+from . import cisco, cloudtrail, f5, filebeat, generic, juniper, mde, nessus, paloalto, suricata, vpcflow, zeek
 
 FORMATS = {
     "zeek": ("flows", zeek.parse),
@@ -14,6 +14,7 @@ FORMATS = {
     "aws_cloudtrail": ("cloud", cloudtrail.parse),
     "mde": ("flows", mde.parse),
     "juniper": ("flows", juniper.parse),
+    "f5": ("flows", f5.parse),
     "cisco": ("flows", cisco.parse),
     "suricata": ("flows", suricata.parse),
     "generic": ("flows", generic.parse),
@@ -65,6 +66,8 @@ def detect(path: str) -> str:
         return "juniper"
     if cisco.looks_like(head):
         return "cisco"
+    if f5.looks_like(head):
+        return "f5"
     if ",TRAFFIC," in head or ",THREAT," in head or ("source address" in low and "destination address" in low):
         return "paloalto"
     return "generic"

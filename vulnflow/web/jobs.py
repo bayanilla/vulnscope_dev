@@ -30,6 +30,7 @@ LABELS = {"zeek": "Zeek logs", "filebeat_zeek": "Zeek logs (Elastic/Filebeat)", 
           "mde": "Defender for Endpoint events",
           "juniper": "Juniper SRX logs",
           "cisco": "Cisco ASA / FTD logs",
+          "f5": "F5 BIG-IP logs",
           "nessus": "Nessus scan", "nessus_csv": "Nessus scan (CSV)", "pcap": "Packet captures",
           "ioc": "IOC list", "other": "Other files"}
 
