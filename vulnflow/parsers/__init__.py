@@ -56,6 +56,9 @@ def detect(path: str) -> str:
         return "zeek"
     if "plugin id" in low and ("host" in low or "ip address" in low):
         return "nessus_csv"
+    if first.lstrip()[:1] in ("{", "[") and ('"_source"' in head[:4096] or '"source.ip"' in head or any(
+            '"@timestamp"' in ln and '"source"' in ln and '"destination"' in ln for ln in head.splitlines()[:50])):
+        return "generic"              # Elasticsearch / Filebeat documents already parsed into ECS fields
     if ",TRAFFIC," in head or ",THREAT," in head or ("source address" in low and "destination address" in low):
         return "paloalto"
     return "generic"

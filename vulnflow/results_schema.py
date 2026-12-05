@@ -45,6 +45,11 @@ EXPOSURE = obj({
     "bytes": INT, "threat_alerts": INT, "threat_blocked": INT, "threat_blocked_sources": PAIRS,
 }, {"window": WINDOW, "windows": arr(WINDOW)})
 
+# How the fallback reader read a file it had to work out (parsers/layout.py, mappings.py)
+LAYOUT = obj({"status": STR, "mode": STR, "fingerprint": STR, "fields": {"type": "object"},
+              "labels": {"type": "object", "additionalProperties": STR}},
+             {"guessed": arr(STR), "columns": arr(STR), "mapping": STR, "name": STR, "version": INT})
+
 INDICATOR = obj({"type": STR, "confidence": STR, "text": STR}, {
     "sources": PAIRS, "at": STR, "peer": STR, "ports": arr(INT), "port": INT, "proto": STR, "bytes": INT,
     "targets": arr(obj({"ip": STR, "ports": arr(INT)})),
@@ -120,7 +125,7 @@ SCHEMA = {
         "schema_version": INT, "generated": STR,
         "config": obj({"internal_nets": arr(STR), "hops": INT, "min_severity": STR, "normalized_copies": BOOL}),
         "inputs": arr(obj({"file": STR, "format": STR, "read": INT, "kept": INT, "dropped": counts(),
-                           "notes": arr(STR)})),
+                           "notes": arr(STR)}, {"layout": LAYOUT})),
         "summary": SUMMARY, "coverage": COVERAGE, "hosts": arr(HOST), "findings": arr(FINDING),
         "telemetry_leads": arr(obj({"host": STR, "alerts": INT, "unblocked": INT, "blocked": INT,
                                     "role": arr(STR), "signatures": arr(STR), "note": STR})),

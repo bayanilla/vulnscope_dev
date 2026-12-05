@@ -1,10 +1,22 @@
-"""Generic delimited flow parser (NetFlow/nfdump CSV, AWS VPC flow logs,
-SIEM exports, etc.). Columns are matched by common header names."""
+"""The fallback reader: any network log no named reader recognised.
+
+In this order:
+
+1. a column mapping the analyst approved for this file's layout (vulnflow/mappings.py);
+2. a delimited file whose header names the source and destination columns (NetFlow/nfdump CSV,
+   SIEM exports, etc.), read as before, plus any domain, URL or hash column for IOC matching;
+3. a mapping worked out from the file itself (parsers/layout.py: JSON lines, key=value such as
+   CEF/LEEF/FortiGate, tables with odd or no headers). It is used straight away and flagged as a
+   guess in the report, so the analyst can approve or correct it for later files.
+
+A file none of these can read is counted as "unmapped columns", as before."""
 from __future__ import annotations
 
 import csv
 
-from ..schema import Flow, ParseStats
+from .. import mappings
+from ..schema import Flow, ParseStats, ZeekEvent
+from . import layout
 from ._util import clean_ip, clean_port, clean_proto, count, norm_header, open_text, parse_ts
 
 ALIASES = {
@@ -28,6 +40,61 @@ DENY = ("deny", "denied", "drop", "dropped", "reject", "rejected", "block", "blo
 
 
 def parse(path: str, stats: ParseStats):
+    shape = layout.shape(path)
+    saved = mappings.find(shape["fingerprint"]) if shape else None
+    if saved is not None:
+        lay = mappings.as_layout(saved)
+        stats.layout = {"status": "approved", "mode": lay["mode"], "fingerprint": saved["fingerprint"],
+                        "fields": lay["fields"], "labels": mappings.describe(lay), "mapping": saved["id"],
+                        "name": saved.get("name", ""), "version": saved.get("version", 1)}
+        stats.note(f"read with the approved column mapping \"{saved.get('name', '')}\" "
+                   f"(version {saved.get('version', 1)})")
+        yield from layout.read(path, lay, stats)
+        return
+    if _named(path):
+        yield from _by_header(path, stats)
+        return
+    draft = layout.plan(path)
+    if draft is not None:
+        stats.layout = {"status": "guessed", **draft, "columns": layout.columns(draft),
+                        "labels": mappings.describe(draft)}
+        how = ("from the column names" if not draft.get("guessed")
+               else "partly from what the values look like (" +
+               ", ".join(layout.LABELS[f].lower() for f in draft["guessed"]) + ")")
+        stats.note(f"no reader knows this layout: columns were worked out {how}. This is a guess; "
+                   "check it, then approve or correct it on the results page")
+        yield from layout.read(path, draft, stats)
+        return
+    yield from _by_header(path, stats)
+
+
+def _header_index(header: list[str]) -> dict[str, int]:
+    idx = {}
+    for key, aliases in ALIASES.items():
+        for a in aliases:
+            if a in header:
+                idx[key] = header.index(a)
+                break
+    return idx
+
+
+def _named(path: str) -> bool:
+    """True when the first line is a header that names the source and destination columns."""
+    try:
+        with open_text(path, newline="") as fh:
+            first = fh.readline()
+    except (OSError, UnicodeError, EOFError, ValueError):
+        return False
+    try:
+        dialect = csv.Sniffer().sniff(first, delimiters=",\t;| ")
+    except csv.Error:
+        dialect = csv.excel
+    header = [norm_header(h) for h in next(csv.reader([first], dialect), [])]
+    idx = _header_index(header)
+    return "src_ip" in idx and "dst_ip" in idx
+
+
+def _by_header(path: str, stats: ParseStats):
     with open_text(path, newline="") as fh:
         sample = fh.read(8192)
         fh.seek(0)
@@ -37,12 +104,10 @@ def parse(path: str, stats: ParseStats):
             dialect = csv.excel
         reader = csv.reader(fh, dialect)
         header = [norm_header(h) for h in next(reader, [])]
-        idx = {}
-        for key, aliases in ALIASES.items():
-            for a in aliases:
-                if a in header:
-                    idx[key] = header.index(a)
-                    break
+        idx = _header_index(header)
+        # domain, URL and hash columns, by name, so IOC matching sees them too
+        marks = {f: i for f, i in layout._by_name(header).items()
+                 if f in layout.INDICATORS and i not in idx.values()}
         if "src_ip" not in idx or "dst_ip" not in idx:
             stats.note("could not find source/destination IP columns; header was: "
                        + ", ".join(header[:15]))
@@ -72,3 +137,6 @@ def parse(path: str, stats: ParseStats):
                 established=action == "allow" and ("bytes_in" not in idx or b_in > 0),
                 bytes_out=b_out, bytes_in=b_in, app=(get("app") or "").strip(),
             )
+            seen = {f: row[i].strip() for f, i in marks.items() if i < len(row) and row[i].strip() not in ("", "-")}
+            if seen:
+                yield ZeekEvent(ts=ts, stream=layout.STREAM, uid="", src_ip=src, dst_ip=dst, fields=seen)

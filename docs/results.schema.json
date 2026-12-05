@@ -64,6 +64,57 @@
             "items": {
               "type": "string"
             }
+          },
+          "layout": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "fingerprint": {
+                "type": "string"
+              },
+              "fields": {
+                "type": "object"
+              },
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "guessed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mapping": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "mode",
+              "fingerprint",
+              "fields",
+              "labels"
+            ]
           }
         },
         "required": [

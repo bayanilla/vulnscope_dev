@@ -127,6 +127,7 @@ class ParseStats:
     kept: int = 0
     dropped: Counter = field(default_factory=Counter)
     notes: list[str] = field(default_factory=list)
+    layout: dict | None = None   # how the fallback reader read the file (parsers/generic.py)
 
     def drop(self, reason: str):
         self.dropped[reason] += 1

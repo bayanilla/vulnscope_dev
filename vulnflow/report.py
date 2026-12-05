@@ -148,6 +148,7 @@ def _telemetry_report(res: dict, technical: bool) -> str:
         for item in res["inputs"]:
             lines.append(f"| {_c(item['file'])} | {_c(item['format'])} | {item['read']} | "
                          f"{item['kept']} | {_c('; '.join(item['notes']))} |")
+        lines += _layout_lines(res)
         lines += ["", "## Observed hosts", "", "| Host | Inbound sessions | Outbound sessions |",
                   "|---|---:|---:|"]
         for host in res["hosts"]:
@@ -326,6 +327,27 @@ def executive_summary(res: dict) -> str:
     return report
 
 
+def _layout_lines(res: dict) -> list[str]:
+    """Files no named reader knew: how their columns were read, and which of those were a guess."""
+    rows = [i for i in res["inputs"] if isinstance(i.get("layout"), dict)]
+    if not rows:
+        return []
+    out = ["", "### Files read by a guessed or saved column mapping", "",
+           "No built-in reader knows these layouts. A *guessed* mapping was worked out from the column "
+           "names and, where marked, from what the values look like: check it before relying on this "
+           "file's results, then approve or correct it on the results page (or `vulnflow mappings`).", "",
+           "| File | Mapping | Columns used |", "|---|---|---|"]
+    for i in rows:
+        lay = i["layout"]
+        guessed = set(lay.get("guessed") or [])
+        cols = ", ".join(f"{f}: {c}{' (guessed from values)' if f in guessed else ''}"
+                         for f, c in (lay.get("labels") or {}).items())
+        how = (f"approved \"{lay.get('name', '')}\" v{lay.get('version', 1)}" if lay.get("status") == "approved"
+               else "**guess**")
+        out.append(f"| {_c(i['file'])} | {_c(how)} | {_c(cols)} |")
+    return out
+
+
 # ---------------------------------------------------------------- technical
 def technical_report(res: dict) -> str:
     if not res["summary"].get("vulnerability_data_available", True):
@@ -338,6 +360,7 @@ def technical_report(res: dict) -> str:
     for i in res["inputs"]:
         dropped = ", ".join(f"{n} {k}" for k, n in i["dropped"].items()) or "0"
         L.append(f"| {_c(i['file'])} | {i['format']} | {i['read']} | {i['kept']} | {_c(dropped)} | {_c('; '.join(i['notes']))} |")
+    L += _layout_lines(res)
     L += ["", f"Exact duplicate sessions removed: {s['duplicate_flows_removed']}. "
               f"Sessions seen by two sensors counted once: {s.get('cross_sensor_duplicates_removed', 0)}. "
               f"Duplicate findings merged across scans: {s['duplicate_findings_merged']}. "
