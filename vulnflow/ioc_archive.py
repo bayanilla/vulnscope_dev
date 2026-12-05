@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import csv
-import gzip
 import html
 import ipaddress
 import json
 import os
 import re
-from collections import defaultdict
+import threading
+from collections import Counter, defaultdict
 from urllib.parse import urlsplit
 
 from .branding import brand_html
@@ -26,21 +26,78 @@ def _column(fieldnames, choices):
     return next((names[choice.lower()] for choice in choices if choice.lower() in names), None)
 
 
-def is_archive(path: str) -> bool:
-    if not path.lower().endswith(".csv"):
-        return False
+def _open_text(path: str, errors: str = "strict"):
+    """A text file for reading: UTF-8 (with or without a byte-order mark) or, with its mark, UTF-16.
+    Bytes that aren't text stop the reading (UnicodeError) unless errors is "replace"."""
+    with open(path, "rb") as fh:
+        mark = fh.read(2)
+    encoding = "utf-16" if mark in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    return open(path, newline="", encoding=encoding, errors=errors)
+
+
+def _typed(path: str) -> bool:
+    """A CSV whose header names a type column and an indicator column."""
     try:
-        with open(path, newline="", encoding="utf-8-sig") as fh:
+        with _open_text(path, "replace") as fh:
             header = next(csv.reader(fh), [])
             return bool(_column(header, KIND_COLUMNS) and _column(header, VALUE_COLUMNS))
     except (OSError, UnicodeError, csv.Error):
         return False
 
 
+# A plain list (one indicator per line, header optional) is taken as the IOC list when it is chosen
+# as one (--ioc-csv, or the IOC list under Options on the Analyze page), or when its file name has
+# "ioc" in it: a list of the network's own hosts in the same folder is then not mistaken for one.
+LIST_SUFFIXES = (".csv", ".txt")
+_HEADER = re.compile(r"[A-Za-z][\w .-]{0,40}")
+
+
+def is_list(path: str, sample: int = 50) -> bool:
+    """Mostly indicators, one per line (the first line may be a header such as "ip")."""
+    try:
+        values = []
+        for value in _list_values(path):
+            values.append(value)
+            if len(values) >= sample:
+                break
+    except (OSError, UnicodeError):
+        return False
+    if values and not guess_kind(values[0])[0] and _HEADER.fullmatch(values[0]):
+        values = values[1:]
+    return bool(values) and sum(1 for v in values if guess_kind(v)[0]) >= 0.8 * len(values)
+
+
+def is_archive(path: str) -> bool:
+    """An IOC list found among the input files: a CSV with type and indicator columns, or a plain
+    list of indicators whose file name has "ioc" in it."""
+    name = os.path.basename(path).lower()
+    if name.endswith(".csv") and _typed(path):
+        return True
+    return "ioc" in name and name.endswith(LIST_SUFFIXES) and is_list(path)
+
+
+# Indicators copied from reports are often "defanged" so they can't be clicked: 203.0.113[.]66,
+# hxxp://bad[.]example. They are compared in their usual form.
+_DEFANG = ((re.compile(r"\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)", re.I), "."), (re.compile(r"\[:\]"), ":"),
+           (re.compile(r"^hxxp", re.I), "http"))
+_IP_PORT = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}|\[([0-9A-Fa-f:.]+(?:%\w+)?)\](?::\d{1,5})?")
+
+
+def refang(value: str) -> str:
+    for rx, plain in _DEFANG:
+        value = rx.sub(plain, value)
+    return value
+
+
 def indicator_value(kind: str, value: str) -> str:
     """The form an indicator is compared in ("" when it is not a valid one of its kind)."""
     value = value.strip()
+    if kind in ("ip", "domain", "url"):
+        value = refang(value)
     if kind == "ip":
+        port = _IP_PORT.fullmatch(value)          # 203.0.113.66:443, [2001:db8::66]:443
+        if port:
+            value = port.group(1) or port.group(2)
         try:
             return str(ipaddress.ip_address(value))
         except ValueError:
@@ -52,6 +109,43 @@ def indicator_value(kind: str, value: str) -> str:
     if kind in ("hash", "package"):
         return value.lower()
     return value
+
+
+_HASH = re.compile(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64}|[0-9a-fA-F]{128}")
+_CVE = re.compile(r"CVE-\d{4}-\d{4,}", re.I)
+_DOMAIN = re.compile(r"(?=.{4,253}\.?$)(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]{1,62}\.?")
+
+
+def guess_kind(raw: str) -> tuple[str, str]:
+    """(type, compared form) of an indicator written on its own line, or ("", "")."""
+    value = refang(raw.strip())
+    for kind, ok in (("ip", True), ("cve", _CVE.fullmatch(value)), ("hash", _HASH.fullmatch(value)),
+                     ("url", re.match(r"https?://\S+$", value, re.I)), ("domain", _DOMAIN.fullmatch(value))):
+        if ok:
+            compared = indicator_value(kind, value)
+            if compared:
+                return kind, compared
+    return "", ""
+
+
+def _is_range(value: str) -> bool:
+    try:
+        return "/" in value and bool(ipaddress.ip_network(refang(value.strip()), strict=False))
+    except ValueError:
+        return False
+
+
+def _list_values(path: str):
+    """The first word of each line that is not empty or a comment (#, //, ;). A stray byte that
+    isn't text (in a comment, say) doesn't stop the list: indicators are plain ASCII."""
+    with _open_text(path, "replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith(("#", "//", ";")):
+                continue
+            cell = re.split(r"[,\t;|\s]", line, maxsplit=1)[0].strip().strip("\"'")
+            if cell:
+                yield cell
 
 
 def _urls(value: str) -> list[str]:
@@ -69,18 +163,50 @@ def _urls(value: str) -> list[str]:
     return urls
 
 
+def _item(archive: dict, kind: str, value: str) -> dict:
+    return archive.setdefault((kind, value), {"id": f"{kind}:{value}", "type": kind, "value": value,
+                                              "articles": [], "sources": [], "first_seen": "",
+                                              "last_seen": "", "disposition": ""})
+
+
+def _read_list(path: str, archive: dict, stat: ParseStats) -> None:
+    """One indicator per line; its type is worked out from how it is written."""
+    first = True
+    for value in _list_values(path):
+        kind, compared = guess_kind(value)
+        if not kind and first and _HEADER.fullmatch(value):
+            first = False
+            continue                            # a header such as "ip" or "indicator"
+        first = False
+        stat.read += 1
+        if not kind:
+            stat.drop("address range (only single addresses are matched)" if _is_range(value)
+                      else "not an indicator")
+            continue
+        stat.kept += 1
+        _item(archive, kind, compared)
+
+
 def read_archives(paths: list[str]) -> tuple[dict, list[ParseStats]]:
+    """The indicators in IOC lists: CSVs with type and indicator columns (and optional source
+    links, first/last seen and disposition), or plain lists with one indicator per line."""
     archive: dict[tuple[str, str], dict] = {}
     stats = []
     for path in paths:
         stat = ParseStats(file=path.rsplit("/", 1)[-1], fmt="ioc_csv")
-        with open(path, newline="", encoding="utf-8-sig") as fh:
+        if not _typed(path):
+            stat.fmt = "ioc_list"
+            _read_list(path, archive, stat)
+            if not stat.kept:
+                raise UserError(f"No indicators found in {os.path.basename(path)}: an IOC list is a CSV with "
+                                "type and indicator columns, or one IP address (or domain, URL, hash, CVE) per line.")
+            stats.append(stat)
+            continue
+        with _open_text(path) as fh:          # strict: a broken file is refused, not half read
             reader = csv.DictReader(fh)
             kind_column = _column(reader.fieldnames, KIND_COLUMNS)
             value_column = _column(reader.fieldnames, VALUE_COLUMNS)
             article_column = _column(reader.fieldnames, ARTICLE_COLUMNS)
-            if not kind_column or not value_column:
-                raise UserError(f"IOC CSV needs type and indicator columns: {path}")
             for row in reader:
                 stat.read += 1
                 kind = (row.get(kind_column) or "").strip().lower()
@@ -90,11 +216,7 @@ def read_archives(paths: list[str]) -> tuple[dict, list[ParseStats]]:
                     stat.drop("missing or invalid indicator")
                     continue
                 stat.kept += 1
-                key = (kind, value)
-                item = archive.setdefault(key, {"id": f"{kind}:{value}", "type": kind,
-                                                "value": value, "articles": [], "sources": [],
-                                                "first_seen": "", "last_seen": "",
-                                                "disposition": ""})
+                item = _item(archive, kind, value)
                 for link in links:
                     if link not in item["articles"]:
                         item["articles"].append(link)
@@ -170,11 +292,21 @@ class Matcher:
                 for _, row in sorted(self.seen.items())]
 
 
-# Anything that looks like an address in a file's text. IPv4 is checked as written (with the
-# octets' leading zeros dropped); an IPv6 candidate is checked only when the list has IPv6 entries.
-_IPV4 = re.compile(rb"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
-_IPV6 = re.compile(rb"(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:%\w+)?(?![0-9A-Za-z:])")
-SWEEP_LINE = 1 << 20                     # longest line the sweep reads at once (longer ones are split)
+# Anything that looks like an address in a file's text. IPv4 is checked with the octets' leading
+# zeros dropped (010.0.0.1 is 10.0.0.1); an IPv6 candidate is checked only when the list has IPv6
+# entries. Inside binary files the same is looked for in UTF-16 text (a zero byte after each letter).
+# Each pattern starts with a plain character class (its "not part of a longer number" check comes
+# after the first character), which lets the regex engine skip quickly to candidates.
+_IPV4 = re.compile(rb"\d(?<![\d.]\d)\d{0,2}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?!\d|\.\d)")
+_IPV6 = re.compile(rb"(?:[0-9A-Fa-f](?<![0-9A-Za-z:].)[0-9A-Fa-f]{0,3}:|:(?<![0-9A-Za-z:].))(?:[0-9A-Fa-f]{0,4}:){1,6}"
+                   rb"[0-9A-Fa-f]{0,4}(?:%\w+)?(?![0-9A-Za-z:])")
+_IPV4_WIDE = re.compile(rb"[0-9]\x00(?<![0-9.]\x00[0-9]\x00)(?:[0-9]\x00){0,2}(?:\.\x00(?:[0-9]\x00){1,3}){3}"
+                        rb"(?![0-9]\x00|\.\x00[0-9]\x00)")
+_WIDE_RUN = re.compile(rb"(?:[\t\x20-\x7e]\x00){4,}")
+_ZERO_LED = re.compile(rb"^(?:\d+\.)*0\d[\d.]*$", re.M)     # an IPv4 token with leading zeros in an octet
+_RUNS = bytes(b if b == 9 or 32 <= b < 127 else 10 for b in range(256))   # text bytes kept, others end a run
+SWEEP_LINE = 1 << 20                     # longest line kept for related hosts (longer ones are cut)
+SWEEP_LINES = 200_000                    # hit lines looked at for related hosts, per piece of a file
 
 
 def _ipv4(token: bytes) -> str:
@@ -191,32 +323,9 @@ def _ipv6(token: bytes) -> str:
         return ""
 
 
-def _binary(path: str) -> bool:
-    try:
-        with open(path, "rb") as fh:
-            head = fh.read(4096)
-    except OSError:
-        return True
-    if head[:2] == b"\x1f\x8b":
-        return False                    # gzip: the text inside is read
-    return b"\x00" in head
-
-
-def _lines(path: str):
-    opener = gzip.open if path.lower().endswith(".gz") else open
-    with opener(path, "rb") as fh:
-        while True:
-            line = fh.readline(SWEEP_LINE)
-            if not line:
-                return
-            yield line
-
-
-SWEEP_LINES = 200_000                    # hit lines looked at for related hosts, per file
-_SRC = ("read_csv($p, columns={'line': 'VARCHAR'}, delim=chr(30), quote='', escape='', header=false, "
-        "auto_detect=false, strict_mode=false, null_padding=true, encoding='latin-1')")
-_V4 = r"[0-9]+(?:\.[0-9]+){3,}"
-_V6 = r"[0-9a-f]*:[0-9a-f:]+"
+def _canon(token: bytes) -> str:
+    token = token.replace(b"\x00", b"")
+    return _ipv6(token) if b":" in token else _ipv4(token)
 
 
 def _line_hits(line: bytes, v4: set, v6: set) -> tuple[set, set]:
@@ -229,96 +338,277 @@ def _line_hits(line: bytes, v4: set, v6: set) -> tuple[set, set]:
     return found & (v4 | v6), found
 
 
-def _duck_sweep(path: str, v4: set, v6: set) -> tuple[int, list[bytes], dict]:
+# -- read by DuckDB: plain and UTF-16 text files (also gzip-compressed) and Parquet files, in place --
+
+_V4 = r"[0-9]+(?:\.[0-9]+){3,}"
+_V6 = r"[0-9a-f]*:[0-9a-f:]+"
+_NO_ZEROS = (r"CASE WHEN contains(v, ':') OR NOT (v LIKE '0%' OR contains(v, '.0')) THEN v "
+             r"ELSE regexp_replace(v, '(^|\.)0+([0-9])', '\1\2', 'g') END")
+
+
+def _duck_source(piece) -> str:
+    if piece.parquet:
+        return "(SELECT CAST(t AS VARCHAR) AS line FROM read_parquet($p) t)"
+    return ("read_csv($p, columns={'line': 'VARCHAR'}, delim=chr(30), quote='', escape='', header=false, "
+            f"auto_detect=false, strict_mode=false, null_padding=true, encoding='{piece.encoding}', "
+            f"compression='{piece.compression}')")
+
+
+def _duck_sweep(piece, v4: set, v6: set, time_limit: float | None = None) -> tuple[int, list[bytes], dict]:
     """DuckDB reads the file on all cores: first which listed addresses occur at all (and how often),
     then only the lines holding one of those, for Python to read. Returns (lines read, hit lines,
-    {address: occurrences}). Written forms with leading zeros (010.0.0.1) are not found here."""
+    {address: occurrences}). Past ``time_limit`` seconds the query is stopped (a file that keeps
+    expanding is then read by the Python path, which counts what it decompresses)."""
     import duckdb
-    forms = {v: v for v in v4}
+    src, path = _duck_source(piece), piece.disk
+    forms: dict[str, str] = {}
     rx = _V4 + ("|" + _V6 if v6 else "")
     text = "lower(line)" if v6 else "line"
     con = duckdb.connect()
+    timer = threading.Timer(time_limit, con.interrupt) if time_limit else None
     try:
         con.execute("SET memory_limit = '1GB'")
+        if timer:
+            timer.start()
         if v6:      # IPv6 is written many ways: every distinct IPv6-looking token is checked in Python
-            for (token,) in con.execute(f"SELECT DISTINCT unnest(regexp_extract_all(lower(line), $rx)) FROM {_SRC}",
+            for (token,) in con.execute(f"SELECT DISTINCT unnest(regexp_extract_all(lower(line), $rx)) FROM {src}",
                                         {"p": path, "rx": _V6}).fetchall():
                 canon = _ipv6(token.encode())
                 if canon in v6:
                     forms[token] = canon
-        con.execute("CREATE TEMP TABLE ioc AS SELECT unnest($forms) AS v", {"forms": sorted(forms) or [""]})
-        total, = con.execute(f"SELECT count(*) FROM {_SRC}", {"p": path}).fetchone()
-        seen = con.execute(f"SELECT v, count(*) FROM (SELECT unnest(regexp_extract_all({text}, $rx)) AS v FROM {_SRC}) "
-                           "SEMI JOIN ioc USING (v) GROUP BY v", {"p": path, "rx": rx}).fetchall()
+        con.execute("CREATE TEMP TABLE ioc AS SELECT unnest($forms) AS v", {"forms": sorted(v4 | set(forms)) or [""]})
+        total, = con.execute(f"SELECT count(*) FROM {src}", {"p": path}).fetchone()
+        seen = con.execute(f"SELECT v, count(*) FROM (SELECT v, {_NO_ZEROS} AS n FROM "
+                           f"(SELECT unnest(regexp_extract_all({text}, $rx)) AS v FROM {src})) "
+                           "SEMI JOIN ioc ON n = ioc.v GROUP BY v", {"p": path, "rx": rx}).fetchall()
         if not seen:
             return total, [], {}
         alt = "(?i)(?:^|[^0-9a-f.:])(?:" + "|".join(re.escape(v) for v, _ in seen) + ")(?:$|[^0-9a-f:.]|\\.[^0-9]|\\.$)"
-        rows = con.execute(f"SELECT line FROM {_SRC} WHERE regexp_matches(line, $alt) LIMIT {SWEEP_LINES}",
+        rows = con.execute(f"SELECT line FROM {src} WHERE regexp_matches(line, $alt) LIMIT {SWEEP_LINES}",
                            {"p": path, "alt": alt}).fetchall()
     finally:
+        if timer:
+            timer.cancel()
         con.close()
     counts: dict = defaultdict(int)
     for v, n in seen:
-        counts[forms[v]] += n
-    return total, [r[0].encode("latin-1", "replace") for r in rows if r[0]], counts
+        counts[forms.get(v) or _ipv4(v.encode())] += n
+    return total, [r[0].encode("utf-8", "replace")[:SWEEP_LINE] for r in rows if r[0]], counts
 
 
-def _py_sweep(path: str):
-    lines = 0
-    hit_lines = []
-    for line in _lines(path):
-        lines += 1
-        hit_lines.append(line)
-        if len(hit_lines) >= 4096:
-            yield lines, hit_lines
-            hit_lines = []
-    yield lines, hit_lines
+# -- read here: everything else (inside archives, compressed, decoded, or the text in binary files) --
+
+class _Scan:
+    """What the sweep found in one piece so far (kept when reading stops part way)."""
+
+    def __init__(self, v4: set, v6: set):
+        self.v4, self.v6 = v4, v6
+        self.v4b = {v.encode() for v in v4}
+        self.units = 0
+        self.lines: list[bytes] = []
+        self.counts: dict = defaultdict(int)
+        self.cache: dict = {}
+
+    def listed(self, tokens: list[bytes], plain_v4: bool) -> dict:
+        """{token as written: compared form} for the tokens that are listed addresses."""
+        distinct = set(tokens)
+        if plain_v4:        # most are written as compared: only leading zeros need a closer look
+            hits = {t: t.decode() for t in distinct & self.v4b}
+            for t in _ZERO_LED.findall(b"\n".join(distinct)):
+                canon = _ipv4(t)
+                if canon in self.v4:
+                    hits[t] = canon
+            return hits
+        hits = {}
+        for t in distinct:
+            canon = self.cache.get(t)
+            if canon is None:
+                canon = _canon(t)
+                if len(self.cache) < 1_000_000:
+                    self.cache[t] = canon
+            if canon and (canon in self.v4 or canon in self.v6):
+                hits[t] = canon
+        return hits
+
+
+def _text_bounds(buf: bytes, start: int, end: int) -> tuple[int, int]:
+    s = buf.rfind(b"\n", 0, start) + 1
+    e = buf.find(b"\n", end)
+    return s, (len(buf) if e < 0 else e)
+
+
+def _tokens(buf: bytes, rx, scan: _Scan, bounds, plain_v4: bool = False, wide: bool = False) -> None:
+    """Count the listed addresses ``rx`` finds in ``buf``; keep the lines (``bounds``) they are on."""
+    tokens = rx.findall(buf)
+    if not tokens:
+        return
+    hits = scan.listed(tokens, plain_v4)
+    if not hits:
+        return
+    if len(hits) <= 20:
+        for token, canon in hits.items():
+            scan.counts[canon] += tokens.count(token)
+    else:
+        for token, n in Counter(tokens).items():
+            if token in hits:
+                scan.counts[hits[token]] += n
+    room = SWEEP_LINES - len(scan.lines)
+    if room <= 0:
+        return
+    finder = rx if len(hits) > 40 else re.compile(b"|".join(re.escape(t) for t in sorted(hits, key=len, reverse=True)))
+    spans: dict[int, int] = {}
+    for m in finder.finditer(buf):
+        if m.group() in hits:
+            s, e = bounds(buf, m.start(), m.end())
+            spans.setdefault(s, e)
+    for s in sorted(spans)[:room]:
+        line = buf[s:spans[s]]
+        scan.lines.append((line.replace(b"\x00", b"") if wide else line)[:SWEEP_LINE])
+
+
+def _scan_text(buf: bytes, scan: _Scan) -> None:
+    if scan.v4 and b"." in buf:
+        _tokens(buf, _IPV4, scan, _text_bounds, plain_v4=True)
+    if scan.v6 and b":" in buf:
+        _tokens(buf, _IPV6, scan, _text_bounds)
+
+
+def _scan_binary(buf: bytes, scan: _Scan) -> None:
+    """Addresses written as text anywhere in raw bytes: a "line" is the run of printable characters
+    around one (plain, or UTF-16 with a zero byte after each character)."""
+    runs = None
+
+    def run_bounds(b, start, end):
+        nonlocal runs
+        if runs is None:
+            runs = buf.translate(_RUNS)
+        return _text_bounds(runs, start, end)
+
+    def wide_bounds(b, start, end):
+        for r in _WIDE_RUN.finditer(b, max(0, start - 2048), min(len(b), end + 2048)):
+            if r.start() <= start < r.end():
+                return r.span()
+        return start, end
+
+    if scan.v4:
+        _tokens(buf, _IPV4, scan, run_bounds, plain_v4=True)
+        if b"\x00" in buf:
+            _tokens(buf, _IPV4_WIDE, scan, wide_bounds, wide=True)
+    if scan.v6:
+        _tokens(buf, _IPV6, scan, run_bounds)
+        wide = [r.replace(b"\x00", b"") for r in _WIDE_RUN.findall(buf) if b":\x00" in r]
+        if wide:
+            v4, scan.v4 = scan.v4, set()
+            try:
+                _scan_text(b"\n".join(wide), scan)
+            finally:
+                scan.v4 = v4
+
+
+def _py_sweep(piece, scan: _Scan) -> None:
+    last = b""
+    for block in piece.blocks:
+        if piece.binary:
+            scan.units += len(block)
+            _scan_binary(block, scan)
+        else:
+            scan.units += block.count(b"\n")
+            last = block
+            _scan_text(block, scan)
+    if last and not last.endswith(b"\n"):
+        scan.units += 1
+
+
+def _record_piece(m: "Matcher", piece, total: int, lines: list[bytes], counts: dict, v4: set, v6: set,
+                  internal, entry: dict) -> None:
+    label = f"{piece.unit}(s) in {piece.name}"
+    hits = 0
+    lines_per: dict = defaultdict(int)
+    for line in lines:
+        bad, found = _line_hits(line, v4, v6)
+        if not bad:
+            continue
+        hits += 1
+        for value in bad:
+            lines_per[value] += 1
+            m._record(("ip", value), found - {value}, label, 1, also=internal)
+    if len(lines) >= SWEEP_LINES:       # more lines than were looked at: count the rest as well
+        for value, n in counts.items():
+            if n > lines_per.get(value, 0):
+                m._record(("ip", value), (), label, n - lines_per.get(value, 0))
+        entry["note"] = f"related hosts taken from the first {SWEEP_LINES:,} matching {piece.unit}s"
+    entry["bytes" if piece.binary else "lines"] = total
+    entry["hits"] = hits
+
+
+def _why(exc: BaseException) -> str:
+    text = str(exc).strip() or type(exc).__name__
+    return text if len(text) <= 160 else text[:157] + "..."
+
+
+def _sweep_piece(m: "Matcher", piece, v4: set, v6: set, internal, entry: dict, budget) -> bool:
+    """Read one piece and record its hits. True when the rest of the file is not to be read."""
+    from . import anyfile
+    if piece.disk:
+        limit = 30 + budget.limit / (20 << 20) if piece.compression != "none" else None
+        try:
+            total, lines, counts = _duck_sweep(piece, v4, v6, limit)
+            _record_piece(m, piece, total, lines, counts, v4, v6, internal, entry)
+            return False
+        except Exception:               # DuckDB could not read it (or took too long): read it here
+            piece = anyfile.fallback(piece, budget)
+            if piece.binary:
+                entry["unit"] = piece.unit
+    got = _Scan(v4, v6)
+    stop = False
+    try:
+        _py_sweep(piece, got)
+    except anyfile.TooBig as exc:
+        entry["skipped"] = f"stopped early: {exc}"
+        stop = True
+    except Exception as exc:            # a damaged or truncated file: keep what was read
+        entry["skipped"] = f"stopped early: {_why(exc)}"
+    _record_piece(m, piece, got.units, got.lines, got.counts, v4, v6, internal, entry)
+    return stop
 
 
 def sweep_files(m: "Matcher", paths: list[str], internal=lambda host: False) -> list[dict]:
-    """Every address written anywhere in the input files, whether a reader understood the file or
-    not, compared with the list's IP indicators. Each hit is counted once per line, labelled with
-    the file it was in; the other addresses on that line that are scanned or observed hosts become
-    its related hosts, and so do internal addresses (``internal``) on that line. Returns what was
-    read, per file, for the report."""
+    """Every address written anywhere in the input files, whatever their format and whether a reader
+    understood them or not (``anyfile``: text, compressed files, archives, Office documents, Parquet,
+    and the text in binary files), compared with the list's IP indicators. Each hit is counted once
+    per line (row, paragraph or string), labelled with the file it was in; the other addresses on
+    that line that are scanned or observed hosts become its related hosts, and so do internal
+    addresses (``internal``) on that line. Returns what was read, per file, for the report."""
+    from . import anyfile
+    from .parsers._util import gz_limit
     v4 = {v for (k, v) in m.archive if k == "ip" and ":" not in v}
     v6 = {v for (k, v) in m.archive if k == "ip" and ":" in v}
     done: list[dict] = []
     if not v4 and not v6:
         return done
     for path in paths:
-        name = os.path.basename(path)
-        if _binary(path):
-            done.append({"file": name, "skipped": "not a text file"})
-            continue
-        label = f"line(s) in {name}"
-        entry: dict = {"file": name}
         try:
-            total, hit_lines, counts = _duck_sweep(path, v4, v6)
-            per_line = [_line_hits(line, v4, v6) for line in hit_lines]
-        except Exception:               # DuckDB could not read it: the slower line-by-line pass
-            total, per_line, counts = 0, [], {}
-            try:
-                for total, chunk in _py_sweep(path):
-                    per_line.extend(h for h in (_line_hits(line, v4, v6) for line in chunk) if h[0])
-            except (OSError, EOFError, gzip.BadGzipFile) as exc:
-                entry["skipped"] = f"stopped early: {exc}"
-        hits = 0
-        lines_per: dict = defaultdict(int)
-        for bad, found in per_line:
-            if not bad:
-                continue
-            hits += 1
-            for value in bad:
-                lines_per[value] += 1
-                m._record(("ip", value), found - {value}, label, 1, also=internal)
-        if len(per_line) >= SWEEP_LINES:   # more lines than were looked at: count the rest as well
-            for value, n in counts.items():
-                if n > lines_per.get(value, 0):
-                    m._record(("ip", value), (), label, n - lines_per.get(value, 0))
-            entry["note"] = f"related hosts taken from the first {SWEEP_LINES:,} matching lines"
-        entry.update({"lines": total, "hits": hits})
-        done.append(entry)
+            budget = anyfile.Budget(gz_limit(path))
+        except OSError as exc:
+            done.append({"file": os.path.basename(path), "skipped": f"could not be opened ({_why(exc)})"})
+            continue
+        gen = anyfile.pieces(path, budget)
+        try:
+            for piece in gen:
+                entry: dict = {"file": piece.name}
+                if piece.unit != "line":
+                    entry["unit"] = piece.unit
+                done.append(entry)
+                if piece.skipped:
+                    entry["skipped"] = piece.skipped
+                elif _sweep_piece(m, piece, v4, v6, internal, entry, budget):
+                    break
+        except anyfile.TooBig as exc:   # found while opening the next file inside
+            done.append({"file": os.path.basename(path), "skipped": f"stopped early: {exc}"})
+        except Exception as exc:        # a damaged archive: what was read so far stays
+            done.append({"file": os.path.basename(path), "skipped": f"stopped early: {_why(exc)}"})
+        finally:
+            gen.close()
     return done
 
 

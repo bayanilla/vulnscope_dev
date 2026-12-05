@@ -82,13 +82,14 @@ def _worker():
                 _lock.notify_all()
 
 
-def sources(files: list[str]) -> list[dict]:
-    """The evidence grouped by format, for the progress table: name, files, bytes."""
+def sources(files: list[str], iocs=()) -> list[dict]:
+    """The evidence grouped by format, for the progress table: name, files, bytes. ``iocs`` are
+    the files chosen as IOC lists."""
     from ..pipeline import _not_telemetry
     groups: dict[str, dict] = {}
     files = [f for f in files if not _not_telemetry(f)]
     for path in files:
-        if is_archive(path):
+        if path in iocs or is_archive(path):
             fmt = "ioc"
         elif len(files) > DETECT_LIMIT:
             fmt = "other"

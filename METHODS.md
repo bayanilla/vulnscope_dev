@@ -89,7 +89,7 @@ conn.log, so byte counts use `orig_ip_bytes`/`resp_ip_bytes` (which include IP/T
 (read as UTC; set Kibana's `dateFormat:tz` to UTC before exporting) and byte fields such as `1.2KB`
 rounded. Export NDJSON when exact values matter.
 
-### IOC CSV
+### IOC list
 
 Use `type,indicator` or `indicatorType,indicator` as the header; supported types are `ip`,
 `domain`, `url`, `hash`, `cve` and `package`. Optional `source_url` or `articleUrls` columns add
@@ -100,6 +100,15 @@ type,indicator,source_url
 ip,203.0.113.45,https://research.example/report
 domain,example.test,
 ```
+
+A plain list works too: one indicator per line, as `.csv` or `.txt`, with or without a header line
+(such as `ip`), and lines starting with `#` skipped. Each line's type is worked out from how it is
+written (IP address, CVE, hash, URL, domain); defanged forms (`203.0.113[.]45`, `hxxp://`) and an
+address with a port (`203.0.113.45:443`) count as the plain address. Address ranges
+(`198.51.100.0/24`) are not matched yet and are counted as dropped. A plain list is read as the IOC
+list when it is chosen as one (`--ioc-csv`, or **IOC list** under Options on the Analyze page), or
+when its file name has "ioc" in it, so a list of the network's own hosts in the same folder is not
+mistaken for one. Files saved by Excel as "Unicode text" (UTF-16) are read as well.
 
 VulnScope compares exact IPs in sessions and alerts, CVEs in scan findings, and domains, URLs,
 hashes and packages in matching Zeek event fields. Matches appear in both reports and the
@@ -334,7 +343,7 @@ Compare reports reads finished report folders and changes none of them.
 | DuckDB spill | Up to 80% of the working directory's free disk |
 | Concurrency | One analysis per process (`VULNSCOPE_MAX_JOBS` to change) |
 | Upload | 1 GB per upload (`serve --max-upload-mb`) |
-| Compressed input | A `.gz` may expand to 200× its size, minimum 256 MB (`VULNSCOPE_MAX_GZ_BYTES`) |
+| Compressed input | A `.gz` may expand to 200× its size, minimum 256 MB (`VULNSCOPE_MAX_GZ_BYTES`); the IOC check of every file applies the same to everything it decompresses inside one input file |
 | Article previews | 60 pages per run, 800 KB each |
 | Article briefs | 20 articles per run, 18,000 characters each |
 | Explorer | 2,000 hosts, 200 risky paths, 48 outside addresses in the 3D overview; 400 peers per side in focus |

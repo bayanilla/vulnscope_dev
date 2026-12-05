@@ -54,9 +54,12 @@ class Config:
     # ot_events.jsonl). They are about as large as the input itself; turning them off saves that
     # much disk on large runs. The small normalized files (findings, alerts, probed) are always written.
     normalized_copies: bool = True
-    # With an IOC list, also look for its IP addresses anywhere in the text of every input file,
-    # including files and lines no reader understood (ioc_archive.sweep_files).
+    # With an IOC list, also look for its IP addresses anywhere in every input file, whatever its
+    # format and whether a reader understood it or not (ioc_archive.sweep_files, anyfile.py).
     ioc_text_sweep: bool = True
+    # Files chosen as IOC lists (--ioc-csv, the IOC list under Options): read as one even when they
+    # are a plain list whose name doesn't say "ioc" (ioc_archive.is_archive).
+    ioc_lists: list[str] = field(default_factory=list)
 
 
 class _Net:

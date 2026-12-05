@@ -10,7 +10,7 @@ vulnerabilities appear in more than one saved report, and in how many networks.
    add an IOC CSV, to search each report's saved data again: an indicator learned after a report
    was made, or matched in only one report, is found in the others too. The new search reads the
    saved sessions, alerts, findings and events, not the original files, so an address the analysis
-   found only in a file's text ("line(s) in <file>") is not found again.
+   found only in a file's text ("line(s) in <file>", or rows, paragraphs, strings) is not found again.
 4. Click **Compare**. The comparison has IOC, Vulnerability and Report tabs. Each row shows how
    many reports, networks and hosts it was seen in, with one square per report, oldest first:
    filled when the analysis found it, striped when only the new search did. Click a row for the

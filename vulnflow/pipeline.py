@@ -51,7 +51,8 @@ def run(paths: list[str], outdir: str, cfg: Config | None = None,
     if previews and article_preview_cache is None:
         article_preview_cache = previews[0]           # a sample folder carries its own article overviews
     paths = [path for path in paths if not _not_telemetry(path)]
-    archive_paths = [path for path in paths if is_archive(path)]
+    chosen = {os.path.realpath(path) for path in cfg.ioc_lists}
+    archive_paths = [path for path in paths if os.path.realpath(path) in chosen or is_archive(path)]
     overrides = overrides or {}
     captures = [path for path in paths if path not in archive_paths and _is_capture(path, overrides)]
     with resources.job_slot():               # one heavy analysis at a time (VULNSCOPE_MAX_JOBS)
@@ -81,7 +82,7 @@ def run(paths: list[str], outdir: str, cfg: Config | None = None,
             tell({"stage": "correlate"})
             return _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache, networks,
                         runname.clean(*((report or {}).get(k) for k in ("name", "description", "network"))),
-                        tell, sweep_files=[p for p in inputs if os.path.isfile(p)])
+                        tell, sweep_files=[p for p in paths if p not in archive_paths and os.path.isfile(p)])
         except Exception as exc:
             friendly = resources.explain(exc, budget)
             if friendly is not None:
@@ -139,7 +140,7 @@ def _is_capture(path: str, overrides: dict[str, str]) -> bool:
 
 def _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache, networks=(), report=None,
          tell=lambda event: None, sweep_files=()):
-    if not ds.flows and not ds.threats and not ds.cloud_events:
+    if not ds.flows and not ds.threats and not ds.cloud_events and not (archive_paths and cfg.ioc_text_sweep and sweep_files):
         raise UserError("No network telemetry was provided (or none could be parsed). "
                          "Add Zeek conn.log, Palo Alto traffic/threat logs, IDS alerts, a flow CSV "
                          "or AWS CloudTrail logs.")

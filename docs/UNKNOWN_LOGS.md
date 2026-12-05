@@ -75,11 +75,46 @@ sent anywhere: the general reader makes no network calls and uses no AI.
 
 ## IOC addresses in any file
 
-When an IOC list is part of the run, its IP addresses are also looked for in the plain text of every
-input file: logs no reader understood, lines a reader dropped, notes, exports of any kind (plain or
-`.gz`). Each hit is counted once per line and shown in the IOC matches as "N line(s) in <file>",
-next to any sessions the readers found; other scanned or observed hosts written on the same line
-become its related hosts. DuckDB reads the files on all cores (about 100 to 200 MB a second on a
-4-core machine). Limits: an IPv4 address written with leading zeros (`010.0.0.1`) is not found;
-binary files (Parquet, captures, archives other than gzip) are skipped; related hosts come from the
-first 200,000 matching lines of a file. `--no-ioc-text-sweep` turns it off.
+When an IOC list is part of the run, its IP addresses are also looked for in every input file,
+whatever its format and whether a reader understood it or not: logs no reader understood, lines a
+reader dropped, notes, exports of any kind. A file is recognised by its first bytes, not its name:
+
+| What | How it is read | A hit is counted per |
+| --- | --- | --- |
+| Text in any 8-bit encoding (UTF-8, Latin-1, Windows code pages) | by DuckDB, in place | line |
+| UTF-16 or UTF-32 ("Unicode") text, with or without a byte-order mark | decoded (DuckDB reads little-endian UTF-16 in place) | line |
+| `.gz`, `.bz2`, `.xz` | decompressed, then recognised again (`.tar.gz` is a tar archive) | line |
+| zip and tar archives | every file inside, recognised the same way, up to 4 layers deep | line (of that file) |
+| Excel `.xlsx`/`.xlsm`, OpenDocument `.ods` | cells of a row joined with tabs; comments and link targets too | row |
+| Word `.docx`, PowerPoint `.pptx`, OpenDocument `.odt`/`.odp` | paragraphs (a table row is one line), speaker notes, headers, comments, link targets | paragraph |
+| Parquet | each row as text, by DuckDB | row |
+| Anything else: packet captures, executables, `.evtx`, old `.xls`/`.doc`, databases | the text written in it, plain or UTF-16, like `strings` | string |
+
+Each hit is counted once per line (row, paragraph, string) and shown in the IOC matches as, for
+example, "2 line(s) in logs.zip/fw/traffic.log" or "1 row(s) in hosts.xlsx", next to any sessions
+the readers found. The other scanned or observed hosts written on the same line, and internal
+addresses there, become its related hosts. An IPv4 address written with leading zeros
+(`010.000.000.001`) counts as the plain address.
+
+Nothing in a file is run, opened in another program, fetched or written to disk: archives are read
+in memory, and Office XML is parsed only by expat 2.6.0 or later, which refuses entity bombs (an
+older expat gets the plain-text scan). Python's own modules do all of it; nothing else is installed.
+
+Limits, each noted in `results.json` (`ioc_archive.text_sweep`) for the file it stopped:
+
+* Decompression stops at the allowance the readers use for `.gz` (200 times the input file's size,
+  at least 256 MB, or `VULNSCOPE_MAX_GZ_BYTES`), counted over everything inside one input file.
+* At most 4 layers of archives and compression, and 10,000 files inside one input file; a zip
+  inside another file is read into memory up to 256 MB.
+* A password-protected archive member (or OpenDocument file) is left closed; no password is tried.
+* 7-Zip and RAR archives, Parquet inside an archive, and Zstandard files (on Python before 3.14,
+  as in the Docker image) are listed as not read: unpack them first.
+* Text in PDF files and pictures isn't found: PDFs store it compressed and as font glyph codes.
+* Related hosts come from the first 200,000 matching lines of a file; later lines are counted.
+
+Speed: about 100 to 200 MB a second for plain text and `.gz` (DuckDB, all cores), 40 MB a second
+for files inside archives, and 70 MB a second for the strings in binary files. `--no-ioc-text-sweep`
+turns it off.
+
+With an IOC list in the run, a run whose files hold no telemetry at all (only notes, say) still
+finishes: the reports list the IOC hits, and the Explorer is empty.

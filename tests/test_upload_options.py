@@ -95,6 +95,21 @@ class UploadOptionsTests(unittest.TestCase):
         self.assertEqual([k for k in kept if k.endswith("stray.log")], [])     # only the IOC CSV is kept
         self.assertEqual([d for d in os.listdir(self.data) if d.startswith("upload_")], [])
 
+    def test_a_plain_ip_list_chosen_under_options_is_the_ioc_list(self):
+        src = os.path.join(self.tmp, "telemetry")
+        os.makedirs(src)
+        with open(os.path.join(src, "flows.csv"), "w") as fh:
+            fh.write("src_ip,dst_ip,dst_port,proto\n10.0.0.5,203.0.113.66,443,tcp\n")
+        _, page, _ = self.get("/analyze")
+        self.assertIn('accept=".csv,.txt,text/csv,text/plain"', page)
+        code, _, headers = self.post("/analyze-folder", {"path": src, "report_name": "plain list"},
+                                     [("ioc_archive", "blocklist.txt", b"# C2\n203.0.113.66\n")])
+        self.assertEqual(code, 303, headers)
+        run_id = headers["Location"].split("/")[2]
+        with open(os.path.join(self.data, run_id, "out", "results.json"), encoding="utf-8") as fh:
+            res = json.load(fh)
+        self.assertEqual([m["value"] for m in res["ioc_matches"]], ["203.0.113.66"])
+
     def test_folder_form_still_takes_url_encoded_posts(self):
         import urllib.parse
         form = {"csrf": self.csrf, "path": os.path.join(self.tmp, "missing")}

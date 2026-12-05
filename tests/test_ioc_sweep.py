@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 from vulnflow.correlate import Config
-from vulnflow.ioc_archive import Matcher, sweep_files
+from vulnflow.errors import UserError
+from vulnflow.ioc_archive import Matcher, is_archive, read_archives, sweep_files
 from vulnflow.pipeline import run
 
 ARCHIVE = {("ip", "203.0.113.66"): {"id": "ip:203.0.113.66", "type": "ip", "value": "203.0.113.66"},
@@ -52,7 +53,7 @@ class Sweep(unittest.TestCase):
         m = Matcher(ARCHIVE, set())
         read = sweep_files(m, [gz, blob])
         self.assertEqual(read, [{"file": "fw.log.gz", "lines": 1, "hits": 1},
-                                {"file": "dump.bin", "skipped": "not a text file"}])
+                                {"file": "dump.bin", "unit": "string", "bytes": 15, "hits": 1}])
         only_domains = {k: v for k, v in ARCHIVE.items() if k[0] == "domain"}
         self.assertEqual(sweep_files(Matcher(only_domains, set()), [gz]), [])
 
@@ -69,6 +70,69 @@ class Sweep(unittest.TestCase):
         res, _ = run([flows, notes, iocs], os.path.join(self.tmp, "out2"), Config(ioc_text_sweep=False))
         self.assertEqual(res["ioc_matches"], [])
         self.assertNotIn("text_sweep", res["ioc_archive"])
+
+    def test_a_run_with_no_telemetry_still_reports_ioc_hits(self):
+        notes = self.write("ticket.txt", "User 10.0.0.5 saw a pop-up; proxy shows 203.0.113.66\n")
+        iocs = self.write("iocs.csv", "type,indicator\nip,203.0.113.66\n")
+        res, _ = run([notes, iocs], os.path.join(self.tmp, "out"))
+        (row,) = res["ioc_matches"]
+        self.assertEqual((row["observed"], row["hosts"]), ({"line(s) in ticket.txt": 1}, ["10.0.0.5"]))
+        self.assertEqual(res["summary"]["flows"], 0)
+        with self.assertRaisesRegex(UserError, "No network telemetry"):
+            run([notes], os.path.join(self.tmp, "out2"))
+        with self.assertRaisesRegex(UserError, "No network telemetry"):
+            run([notes, iocs], os.path.join(self.tmp, "out3"), Config(ioc_text_sweep=False))
+
+
+class IocLists(unittest.TestCase):
+    """A plain list with one indicator per line works as the IOC list, as well as the typed CSV."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def write(self, name, text, encoding="utf-8"):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w", encoding=encoding, newline="") as fh:
+            fh.write(text)
+        return path
+
+    LIST = ("# from the threat intel team\nip\n203.0.113[.]66\n198.51.100.7:443 # C2 port\n"
+            "[2001:db8::66]:443\n198.51.100.0/24\nbad[.]example\nhxxp://bad.example/payload\n"
+            "CVE-2024-3400\n44D88612FEA8A8F36DE82E1278ABB02F\n")
+
+    def test_one_indicator_per_line(self):
+        path = self.write("ioc_ips.txt", self.LIST)
+        self.assertTrue(is_archive(path))
+        archive, (stat,) = read_archives([path])
+        self.assertEqual(sorted(archive), [("cve", "CVE-2024-3400"), ("domain", "bad.example"),
+                                           ("hash", "44d88612fea8a8f36de82e1278abb02f"), ("ip", "198.51.100.7"),
+                                           ("ip", "2001:db8::66"), ("ip", "203.0.113.66"),
+                                           ("url", "http://bad.example/payload")])
+        self.assertEqual((stat.fmt, stat.read, stat.kept), ("ioc_list", 8, 7))
+        self.assertEqual(stat.dropped, {"address range (only single addresses are matched)": 1})
+
+    def test_a_plain_list_needs_ioc_in_its_name_or_to_be_chosen(self):
+        hosts = self.write("hosts.txt", "10.0.0.5\n10.0.0.6\n")
+        chosen = self.write("blocklist.txt", "203.0.113.66\n")
+        self.assertFalse(is_archive(hosts))
+        self.assertFalse(is_archive(chosen))
+        self.assertFalse(is_archive(self.write("ioc_notes.txt", "Call the ISP about the outage\nthen 10.0.0.5\n")))
+        flows = self.write("flows.csv", "src_ip,dst_ip,dst_port,proto\n10.0.0.5,203.0.113.66,443,tcp\n")
+        res, _ = run([flows, hosts, chosen], os.path.join(self.tmp, "out"), Config(ioc_lists=[chosen]))
+        (row,) = res["ioc_matches"]
+        self.assertEqual((row["value"], row["observed"]["network session"]), ("203.0.113.66", 1))
+        self.assertEqual(res["ioc_archive"]["files"], ["blocklist.txt"])
+
+    def test_typed_csv_saved_as_unicode(self):
+        path = self.write("iocs.csv", "type,indicator\r\nip,203.0.113.66\r\n", encoding="utf-16")
+        self.assertTrue(is_archive(path))
+        archive, _ = read_archives([path])
+        self.assertEqual(list(archive), [("ip", "203.0.113.66")])
+
+    def test_a_chosen_file_with_no_indicators_is_refused(self):
+        with self.assertRaisesRegex(UserError, "No indicators found in notes.txt"):
+            read_archives([self.write("notes.txt", "just some words\nand more\n")])
 
 
 if __name__ == "__main__":
