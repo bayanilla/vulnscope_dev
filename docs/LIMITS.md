@@ -7,6 +7,8 @@ Numeric bounds in one place. Each row names where the value is set; change it th
 | Upload size | 1,024 MB | per upload; `serve --max-upload-mb` | `vulnflow/web/server.py` |
 | Upload chunk | 64 KB | uploads stream to disk in chunks | `vulnflow/multipart.py` |
 | `.gz` expansion | 200× | of compressed size, minimum 256 MB; `VULNSCOPE_MAX_GZ_BYTES` | `vulnflow/parsers/_util.py` |
+| IOC check of every file | 200×, 4 deep, 10,000 files | what one input file may expand to (the `.gz` allowance, over all its archives and compression), layers of archives, and files read inside it; a zip inside another file is read in memory up to 256 MB | `vulnflow/anyfile.py` |
+| IOC hit lines | 200,000 | matching lines per file read for related hosts (the rest are counted) | `vulnflow/ioc_archive.py` |
 | Parser batch | 100,000 | records per Parquet batch | `vulnflow/store.py` |
 | Native readers | on | DuckDB parses ordinary Zeek conn logs and Palo Alto CSV; `VULNSCOPE_NATIVE_READERS=0` uses the Python parsers for everything | `vulnflow/parsers/native.py` |
 | Explorer lists | 2,000 | outside addresses and internal peers kept per host in `explorer.html`; counts always use the full lists; `VULNSCOPE_EXPLORER_LIST_CAP` (200 makes a much smaller file and uses less memory) | `vulnflow/explore.py` |

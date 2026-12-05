@@ -102,7 +102,7 @@ can edit; see [Diagrams](ARCHITECTURE.md#diagrams).
 | Any other network log | CSV/TSV with or without a header, JSON lines, Elasticsearch `_search` or elasticdump JSON, Kibana CSV, key=value (CEF, LEEF, FortiGate) | Columns worked out from their names (Elastic ECS, OCSF, Splunk CIM, Sentinel ASIM, CEF, LEEF) or their values; used straight away and flagged as a guess. Approve or correct the guess once on the results page and later files with that layout use it. See [Unknown log layouts](docs/UNKNOWN_LOGS.md) |
 | Packet captures | `.pcap`, `.pcapng`, plain or `.gz` | Run through Zeek offline |
 | Nessus | `.nessus` or CSV | Vulnerability findings |
-| IOC list | CSV: `type,indicator[,source_url]` | Exact matches on IPs, domains, URLs, hashes, CVEs, packages |
+| IOC list | CSV: `type,indicator[,source_url]`, or a plain list with one IP address (or domain, URL, hash, CVE) per line | Exact matches on IPs, domains, URLs, hashes, CVEs, packages. IP indicators are also looked for in every input file, whatever its format: text in any encoding, `.gz`/`.bz2`/`.xz`, zip and tar archives, Excel, Word, PowerPoint and OpenDocument files, Parquet, and the text written in binary files. Those hits show as "line(s) in <file>" (or rows, paragraphs, strings); turn off with `--no-ioc-text-sweep`. See [IOC addresses in any file](docs/UNKNOWN_LOGS.md#ioc-addresses-in-any-file) |
 | Network map | `network_map.csv` (`cidr,name,type`) | Names cloud networks such as AWS VPCs |
 | Known scanners | `known_scanners.csv` (`address,name`) | Labels your own scanners "expected" instead of "review" |
 
@@ -123,7 +123,7 @@ To analyze without a case, use **Analyze files** (`/analyze`). On that page:
 1. Optionally fill in **Report details** to name the run and its network. These label the reports
    and group runs in Compare reports.
 2. Optionally set **Options**: your internal networks (the default is RFC 1918, CGNAT, loopback,
-   link-local and ULA ranges), an IOC CSV, and **Skip full copies** for large inputs. They apply to
+   link-local and ULA ranges), an IOC list, and **Skip full copies** for large inputs. They apply to
    a folder run and to uploads alike.
 3. Enter a folder path or click **Browse…**, then **Analyze folder**. Files are read where they
    sit; nothing is copied. Or open **Upload files instead** (up to 1 GB per upload by default).

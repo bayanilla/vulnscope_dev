@@ -127,9 +127,9 @@ OPTIONS = """<section id="shared-options" aria-labelledby="so-title"><h2 id="so-
 <label for="nets">Internal networks</label>
 <input id="nets" type="text" name="internal_nets" placeholder="10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16">
 <div class="hint">Anything outside these ranges is treated as the internet. Leave blank for private ranges.</div>
-<label for="ioc_archive">IOC CSV</label>
-<input id="ioc_archive" type="file" name="ioc_archive" accept=".csv,text/csv">
-<div class="hint">Use a CSV with type and indicator columns. Source links are optional. An IOC CSV inside the folder is found too.</div>
+<label for="ioc_archive">IOC list</label>
+<input id="ioc_archive" type="file" name="ioc_archive" accept=".csv,.txt,text/csv,text/plain">
+<div class="hint">A CSV with type and indicator columns (source links optional), or a plain list with one IP address, domain, URL, hash or CVE per line. Every file is checked for its IP addresses, whatever its format. An IOC list inside the folder is found too; a plain list needs "ioc" in its file name.</div>
 <label class="check"><input type="checkbox" id="skip_copies" name="skip_copies" value="1"{skip_copies}> Skip full copies of flows and Zeek events</label>
 <div class="hint">For large inputs: leaves out <code>normalized/flows.csv</code> and the Zeek event files, which are about as large as the input. Reports and the Explorer are the same.</div>
 </section>"""
@@ -262,16 +262,18 @@ def _config(req, nets: str, skip_copies: bool = False):
 
 
 def _analyze(req, run_id: str, files: list[str], nets: str, report: dict, skip_copies: bool = False,
-             case_id: str | None = None):
+             case_id: str | None = None, iocs: list[str] | None = None):
     """Analyze ``files`` into run ``run_id`` and open its page (or its case's page); on a problem
     the person can fix, show it on the upload page and drop the run folder. A case keeps the
     failure on its timeline and opens, so nothing typed into it is lost."""
     root = req.app.run_root(run_id)
     data_dir = req.app.data_dir
+    cfg = _config(req, nets, skip_copies)
+    cfg.ioc_lists = list(iocs or [])            # the IOC list chosen under Options, whatever its name
     if case_id:
-        return _analyze_in_background(req, case_id, run_id, files, _config(req, nets, skip_copies), report)
+        return _analyze_in_background(req, case_id, run_id, files, cfg, report)
     try:
-        run(files, os.path.join(root, "out"), _config(req, nets, skip_copies), workdir=root, report=report)
+        run(files, os.path.join(root, "out"), cfg, workdir=root, report=report)
     except UserError as exc:
         shutil.rmtree(root, ignore_errors=True)
         if case_id:
@@ -298,7 +300,7 @@ def _analyze_in_background(req, case_id: str, run_id: str, files: list[str], cfg
     data_dir, root = req.app.data_dir, req.app.run_root(run_id)
     cases.update(data_dir, case_id, lambda c: c.update(job={
         "state": "queued", "stage": "queued", "run": run_id, "queued": cases.now(),
-        "files": len(files), "sources": jobs.sources(files)}))
+        "files": len(files), "sources": jobs.sources(files, cfg.ioc_lists)}))
 
     def analyze(progress):
         run(files, os.path.join(root, "out"), cfg, workdir=root, report=report, progress=progress)
@@ -346,6 +348,7 @@ def analyze_upload(req):
     os.rmdir(app.run_root(run_id))
     os.rename(tmp_root, app.run_root(run_id))
     files = [os.path.join(app.run_root(run_id), os.path.relpath(path, tmp_root)) for _, path in parts]
+    chosen = [f for f, (name, _) in zip(files, parts) if name == "ioc_archive"]
     earlier = cases.earlier_evidence(app.data_dir, case) if case else []
     case_id = _case_start(req, case, fields, {"kind": "upload", "run": run_id, "files": list(files)},
                           f"Analysis started on {len(files)} uploaded file{'s' if len(files) != 1 else ''}"
@@ -353,7 +356,7 @@ def analyze_upload(req):
     if earlier:
         files += [f for f in input_files(earlier, app.data_dir) if f not in files]
     return _analyze(req, run_id, files, fields.get("internal_nets", ""), report,
-                    fields.get("skip_copies") == "1", case_id)
+                    fields.get("skip_copies") == "1", case_id, chosen)
 
 
 def _safe_name(i, fname):
@@ -426,8 +429,8 @@ def _analyze_folder(req, form: dict, iocs: list[str], tmp_root: str | None):
         return _refuse(req, BUSY_MESSAGE, case)
     if sites.find(folder):
         if iocs:
-            return _refuse(req, "A folder with a sites list can't take an IOC CSV from Options yet: "
-                                "put the IOC CSV in the folder instead, or clear the IOC CSV field.", case)
+            return _refuse(req, "A folder with a sites list can't take an IOC list from Options yet: "
+                                "put the IOC list in the folder instead, or clear the IOC list field.", case)
         return _analyze_sites(req, folder, form, case)
     data_dir = os.path.realpath(app.data_dir) + os.sep
     files = [f for f in input_files([folder], app.data_dir) if not os.path.realpath(f).startswith(data_dir)]
@@ -437,10 +440,12 @@ def _analyze_folder(req, form: dict, iocs: list[str], tmp_root: str | None):
                if os.path.realpath(p) != os.path.realpath(folder)]
     run_id = runname.new_run(app.data_dir, report["name"])
     root = app.run_root(run_id)
+    chosen: list[str] = []
     if tmp_root:
         os.rmdir(root)
         os.rename(tmp_root, root)
-        files += [os.path.join(root, os.path.relpath(p, tmp_root)) for p in iocs]
+        chosen = [os.path.join(root, os.path.relpath(p, tmp_root)) for p in iocs]
+        files += chosen
     else:
         os.makedirs(os.path.join(root, "in"))
     for f in input_files(earlier, app.data_dir):    # Add data: the case's earlier evidence too
@@ -451,7 +456,7 @@ def _analyze_folder(req, form: dict, iocs: list[str], tmp_root: str | None):
     case_id = _case_start(req, case, form, {"kind": "folder", "path": folder},
                           f"Analysis started on {folder}" + (" and the evidence already in the case" if earlier else ""))
     return _analyze(req, run_id, files, form.get("internal_nets", ""), report,
-                    form.get("skip_copies") == "1", case_id)
+                    form.get("skip_copies") == "1", case_id, chosen)
 
 
 def _analyze_sites(req, folder: str, form: dict, case: dict | None = None):

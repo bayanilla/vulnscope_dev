@@ -51,7 +51,8 @@ def run(paths: list[str], outdir: str, cfg: Config | None = None,
     if previews and article_preview_cache is None:
         article_preview_cache = previews[0]           # a sample folder carries its own article overviews
     paths = [path for path in paths if not _not_telemetry(path)]
-    archive_paths = [path for path in paths if is_archive(path)]
+    chosen = {os.path.realpath(path) for path in cfg.ioc_lists}
+    archive_paths = [path for path in paths if os.path.realpath(path) in chosen or is_archive(path)]
     overrides = overrides or {}
     captures = [path for path in paths if path not in archive_paths and _is_capture(path, overrides)]
     with resources.job_slot():               # one heavy analysis at a time (VULNSCOPE_MAX_JOBS)
@@ -81,7 +82,7 @@ def run(paths: list[str], outdir: str, cfg: Config | None = None,
             tell({"stage": "correlate"})
             return _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache, networks,
                         runname.clean(*((report or {}).get(k) for k in ("name", "description", "network"))),
-                        tell)
+                        tell, sweep_files=[p for p in paths if p not in archive_paths and os.path.isfile(p)])
         except Exception as exc:
             friendly = resources.explain(exc, budget)
             if friendly is not None:
@@ -138,8 +139,8 @@ def _is_capture(path: str, overrides: dict[str, str]) -> bool:
 
 
 def _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache, networks=(), report=None,
-         tell=lambda event: None):
-    if not ds.flows and not ds.threats and not ds.cloud_events:
+         tell=lambda event: None, sweep_files=()):
+    if not ds.flows and not ds.threats and not ds.cloud_events and not (archive_paths and cfg.ioc_text_sweep and sweep_files):
         raise UserError("No network telemetry was provided (or none could be parsed). "
                          "Add Zeek conn.log, Palo Alto traffic/threat logs, IDS alerts, a flow CSV "
                          "or AWS CloudTrail logs.")
@@ -155,16 +156,34 @@ def _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache
     if networks:
         _apply_networks(res, ds, networks)
     if archive_paths:
-        res["ioc_matches"] = match_archive(ds, archive, {h["host"] for h in res["hosts"]})
+        swept: list[dict] = []
+        res["ioc_matches"] = match_archive(ds, archive, {h["host"] for h in res["hosts"]},
+                                           files=list(sweep_files) if cfg.ioc_text_sweep else None, sweep=swept,
+                                           internal=_internal(cfg.internal_nets))
         if article_previews:
             from .article_preview import add_previews, read_preview_cache
             cached = read_preview_cache(article_preview_cache) if article_preview_cache else None
             add_previews(res["ioc_matches"], cached)
         res["ioc_archive"] = {"files": [s.file for s in archive_stats],
                               "indicators": len(archive), "matches": len(res["ioc_matches"])}
+        if swept:
+            res["ioc_archive"]["text_sweep"] = swept
     res["config"]["normalized_copies"] = cfg.normalized_copies
     tell({"stage": "report"})
     return res, write_all(res, ds, outdir, copies=cfg.normalized_copies)
+
+
+def _internal(nets):
+    """A test for "this address is in the internal ranges" (for hosts named in a file's text)."""
+    ranges = [ipaddress.ip_network(n, strict=False) for n in nets]
+
+    def test(host: str) -> bool:
+        try:
+            addr = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        return any(addr.version == r.version and addr in r for r in ranges)
+    return test
 
 
 def _apply_networks(res, ds, networks):

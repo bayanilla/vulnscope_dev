@@ -17,7 +17,9 @@ def _cfg(a) -> Config:
                   dedup_skew_seconds=None if a.dedup_skew < 0 else a.dedup_skew,
                   network_map=getattr(a, "network_map", None),
                   known_scanners=getattr(a, "known_scanners", None),
-                  normalized_copies=getattr(a, "normalized_copies", True))
+                  normalized_copies=getattr(a, "normalized_copies", True),
+                  ioc_text_sweep=getattr(a, "ioc_text_sweep", True),
+                  ioc_lists=list(getattr(a, "ioc_archive", None) or []))
 
 
 def _copies_default() -> bool:
@@ -256,6 +258,10 @@ def main(argv=None) -> int:
         p.add_argument("--workdir", metavar="DIR",
                        help="where to write temporary Parquet/DuckDB files (default: system temp "
                             "or $VULNSCOPE_WORKDIR); use a disk with room for large inputs")
+        p.add_argument("--no-ioc-text-sweep", dest="ioc_text_sweep", action="store_false",
+                       help="with an IOC list, compare only the addresses the readers took out of the "
+                            "files, not every address written anywhere in them, in any format (faster on "
+                            "very large inputs)")
         p.add_argument("--no-normalized-copies", dest="normalized_copies", action="store_false",
                        default=_copies_default(),
                        help="don't write normalized/flows.csv, zeek_events.jsonl and ot_events.jsonl "
@@ -267,8 +273,10 @@ def main(argv=None) -> int:
     a.add_argument("-o", "--out", default="vulnflow_out")
     a.add_argument("--format", action="append", default=[], metavar="FILE=FORMAT",
                    help=f"force a file's format ({', '.join(FORMATS)}, pcap)")
-    a.add_argument("--ioc-csv", dest="ioc_archive", action="append", default=[], metavar="CSV",
-                   help="typed IOC CSV (repeatable; also detected inside input folders)")
+    a.add_argument("--ioc-csv", dest="ioc_archive", action="append", default=[], metavar="FILE",
+                   help="IOC list: a CSV with type and indicator columns, or one IP address (or domain, "
+                        "URL, hash, CVE) per line (repeatable; also found in input folders, a plain list "
+                        "when its file name has \"ioc\" in it)")
     a.add_argument("--ioc-archive", dest="ioc_archive", action="append", help=argparse.SUPPRESS)
     a.add_argument("--no-article-preview", action="store_true",
                    help="skip fetching short source previews for matched archive articles")
@@ -317,8 +325,8 @@ def main(argv=None) -> int:
     x.add_argument("--host", dest="focus", metavar="IP", help="open focused on this host")
     x.add_argument("--no-open", action="store_true", help="write the explorer without opening a browser")
     x.add_argument("--format", action="append", default=[], metavar="FILE=FORMAT", help=argparse.SUPPRESS)
-    x.add_argument("--ioc-csv", dest="ioc_archive", action="append", default=[], metavar="CSV",
-                   help="typed IOC CSV")
+    x.add_argument("--ioc-csv", dest="ioc_archive", action="append", default=[], metavar="FILE",
+                   help="IOC list: typed CSV, or one indicator per line")
     x.add_argument("--ioc-archive", dest="ioc_archive", action="append", help=argparse.SUPPRESS)
     x.add_argument("--no-article-preview", action="store_true",
                    help="skip fetching short source previews")
