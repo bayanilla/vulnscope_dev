@@ -34,7 +34,7 @@ EVENT_COLUMNS = {"ord": "BIGINT", "ts": "BIGINT", "stream": "VARCHAR", "uid": "V
                  "protocol": "VARCHAR", "operation": "VARCHAR", "direction": "VARCHAR"}
 # When two different sensors record the same session, keep the record from the sensor that
 # knows the most about it: the firewall knows the policy action and zones, Zeek the byte counts.
-SENSOR_RANK = {"paloalto": 0, "juniper": 0, "zeek": 1, "suricata": 2, "generic": 3, "mde": 3}
+SENSOR_RANK = {"paloalto": 0, "juniper": 0, "cisco": 0, "zeek": 1, "suricata": 2, "generic": 3, "mde": 3}
 
 FLOW_COLUMNS = ["ord", "ts_us", "src_ip", "dst_ip", "src_port", "dst_port", "proto", "action",
                 "established", "bytes_out", "bytes_in", "app", "src_zone", "dst_zone", "source",

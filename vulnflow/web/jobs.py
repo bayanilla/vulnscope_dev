@@ -29,6 +29,7 @@ LABELS = {"zeek": "Zeek logs", "filebeat_zeek": "Zeek logs (Elastic/Filebeat)", 
           "aws_vpcflow": "VPC flow logs", "aws_cloudtrail": "AWS CloudTrail", "suricata": "Suricata alerts", "generic": "Flow CSV",
           "mde": "Defender for Endpoint events",
           "juniper": "Juniper SRX logs",
+          "cisco": "Cisco ASA / FTD logs",
           "nessus": "Nessus scan", "nessus_csv": "Nessus scan (CSV)", "pcap": "Packet captures",
           "ioc": "IOC list", "other": "Other files"}
 
