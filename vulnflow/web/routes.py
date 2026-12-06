@@ -15,6 +15,7 @@ from . import branding_page, case_report_page, cases_page, compare_page, folders
 from . import attack_card  # noqa: F401  (registers the ATT&CK card on case pages)
 from . import branding_page, cases_page, compare_page, explorer_pin, folders, mappings_page, runs, settings, upload
 from . import branding_page, cases_page, compare_page, folders, mappings_page, queue, runs, settings, upload
+from . import branding_page, cases_page, compare_page, folders, mappings_page, metrics_page, runs, settings, upload
 
 
 def _table(rows):
@@ -37,6 +38,8 @@ GET = _table([
     (r"/mappings/?", mappings_page.view),
     (rf"/runs/({RUN_ID})/(.*)", runs.get),
     (r"/compare/?", compare_page.view),
+    (r"/metrics/?", metrics_page.view),
+    (r"/metrics\.json", metrics_page.json_view),
     (rf"/compare/({compare_page.COMPARISON_ID})/([a-z_]*\.?[a-z]*)", compare_page.file),
 ])
 

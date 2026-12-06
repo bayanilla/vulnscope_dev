@@ -35,6 +35,11 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
   call) and on an alert, IOC lookup or flagged AWS call clicked in the Timeline (pinned with its time).
   The pin keeps its kind, the analysis it came from and who pinned it. Opened from disk, or as a
   reopened report, the Explorer has no pin controls.
+- **Metrics.** A new **Metrics** tab (`/metrics`) shows cases opened and closed, the open backlog,
+  median time to triage, to close (MTTR), to contain and dwell time, the benign rate and, where SLA
+  targets are set, cases over SLA. Bars show opened against closed per week, the backlog by age,
+  time to close by severity, outcomes, cases by network and open load per assignee. Choose the last
+  7, 30 or 90 days or all time, and filter by network and severity; `/metrics.json` gives the same figures.
 - **AWS CloudTrail.** CloudTrail files (S3 delivery `.json.gz`, JSON, JSON lines, the console CSV)
   are read into their own table. Built-in rules flag risky calls (failed or no-MFA sign-ins, root use,
   new keys and users, admin policies, opened firewall rules, logging turned off, secrets read from

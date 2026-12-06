@@ -120,6 +120,8 @@ Remediation → Report & close. From Remediation on, the case page links an **in
 its indicators (CSV, STIX 2.1) and evidence manifest; closing the case saves the final version with it.
 Remediation → Report & close. On the **Team** page (`/team`) add your analysts, choose who you
 are and set SLA targets; cases can then be assigned, and the list shows each case's SLA clock.
+Remediation → Report & close. **Metrics** (`/metrics`) shows how many cases come in and close, how
+long they take and how they end, by period, network and severity.
 
 To analyze without a case, use **Analyze files** (`/analyze`). On that page:
 
