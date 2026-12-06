@@ -179,10 +179,12 @@ def related_card(req, case: dict) -> str:
         return ""
     items = []
     for r in found:
-        c, shared = r["case"], r["shared"]
+        c = r["case"]
+        shared = sorted(r["shared"], key=lambda kv: kv[0] == "cve")      # indicators and pins before CVEs
         values = ", ".join(
             f'<a href="/observables?{html.escape(urlencode({"q": v}))}">{html.escape(v)}</a>'
-            f' <span class="hint">{html.escape(obs.LABELS.get(k, k).lower())}</span>' for k, v in shared[:SHARED_SHOWN])
+            + ("" if k == "cve" else f' <span class="hint">{html.escape(obs.LABELS.get(k, k).lower())}</span>')
+            for k, v in shared[:SHARED_SHOWN])
         extra = f' and {len(shared) - SHARED_SHOWN} more' if len(shared) > SHARED_SHOWN else ""
         items.append(f'<li><a href="/cases/{quote(c["id"])}/"><b>{html.escape(c["id"])}</b></a> '
                      f'{html.escape(c["title"])} {_pill(c["status"])}'

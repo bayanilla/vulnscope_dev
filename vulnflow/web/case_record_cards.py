@@ -20,7 +20,7 @@ CSS = """<style>
 .kform{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:8px}
 .kform input{width:100%;box-sizing:border-box;padding:6px 8px;font:inherit;min-height:36px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:var(--radius)}
 .card details summary{cursor:pointer}
-table.evid code{font-size:.8rem;overflow-wrap:anywhere}table.evid tr.warn td{color:#f59e0b}
+table.evid code{font-size:.8rem;overflow-wrap:anywhere;white-space:nowrap}table.evid summary{white-space:nowrap}table.evid tr.warn td{color:#f59e0b}
 </style>"""
 EVIDENCE_SHOWN = 50
 

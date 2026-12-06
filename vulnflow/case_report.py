@@ -205,10 +205,14 @@ def build_markdown(data_dir: str, case: dict) -> str:
     files = [(m, f) for m in cases.manifests(data_dir, cid) for f in m["files"] if isinstance(f, dict)]
     if files:
         out += ["SHA-256 of every file an analysis read, taken when it was read.", ""]
-        out += _table(["File", "Size", "SHA-256", "Analysis", "Note"],
-                      [[f.get("path"), _size(f.get("size")), f.get("sha256") or "", m.get("run"),
+        runs = case.get("analyses") or []
+        ref = lambda r: f"#{runs.index(r) + 1}" if r in runs else str(r or "")
+        out += _table(["#", "File", "Size", "Analysis", "Note"],
+                      [[str(i), f.get("path"), _size(f.get("size")), ref(m.get("run")),
                         "changed since an earlier analysis" if f.get("changed") else f.get("error") or ""]
-                       for m, f in files])
+                       for i, (m, f) in enumerate(files, 1)])
+        out += _table(["#", "SHA-256"], [[str(i), f.get("sha256") or "unreadable"]
+                                         for i, (_, f) in enumerate(files, 1)])
         n = sum(1 for _, f in files if f.get("changed"))
         if n:
             out += [f"**{n} evidence file{'s' if n != 1 else ''} changed** between analyses.", ""]
