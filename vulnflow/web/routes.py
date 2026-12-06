@@ -7,7 +7,7 @@ import re
 
 from ..cases import CASE_ID
 from ..runname import RUN_ID
-from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
+from . import branding_page, cases_page, compare_page, folders, mappings_page, observables_page, runs, settings, upload
 
 
 def _table(rows):
@@ -26,6 +26,8 @@ GET = _table([
     (r"/mappings/?", mappings_page.view),
     (rf"/runs/({RUN_ID})/(.*)", runs.get),
     (r"/compare/?", compare_page.view),
+    (r"/observables/?", observables_page.view),
+    (r"/observables\.json", observables_page.json_view),
     (rf"/compare/({compare_page.COMPARISON_ID})/([a-z_]*\.?[a-z]*)", compare_page.file),
 ])
 
@@ -49,4 +51,6 @@ POST = _table([
     (r"/settings", settings.save),
     (r"/branding", branding_page.save),
     (r"/compare", compare_page.run),
+    (r"/observables/watch", observables_page.watch),
+    (r"/observables/unwatch", observables_page.unwatch),
 ])

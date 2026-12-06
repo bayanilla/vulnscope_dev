@@ -21,7 +21,8 @@ NAV_CSS = """.topnav{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 18px;pa
 .topnav a{color:var(--muted);text-decoration:none;padding:4px 0}.topnav a:hover{color:var(--fg)}
 .topnav a[aria-current=page]{color:var(--fg);font-weight:600;border-bottom:2px solid var(--accent)}"""
 NAV = [("cases", "/", "Investigations"), ("new", "/cases/new", "New investigation"),
-       ("analyze", "/analyze", "Analyze files"), ("compare", "/compare", "Compare reports")]
+       ("analyze", "/analyze", "Analyze files"), ("compare", "/compare", "Compare reports"),
+       ("observables", "/observables", "Observables")]
 
 
 def nav(active: str = "") -> str:

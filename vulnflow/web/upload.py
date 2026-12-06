@@ -12,7 +12,7 @@ import shutil
 import sys
 import traceback
 
-from .. import cases, multipart, resources, runname, saved, sites
+from .. import cases, multipart, observables, resources, runname, saved, sites
 from ..branding import icon_data_uri, product_name
 from ..errors import UserError
 from ..parsers import FORMATS
@@ -270,6 +270,10 @@ def _analyze(req, run_id: str, files: list[str], nets: str, report: dict, skip_c
     data_dir = req.app.data_dir
     cfg = _config(req, nets, skip_copies)
     cfg.ioc_lists = list(iocs or [])            # the IOC list chosen under Options, whatever its name
+    watched = observables.snapshot(data_dir, root) if case_id else None
+    if watched:                                 # a case analysis also looks for the watchlist's indicators
+        files = [*files, watched]
+        cfg.ioc_lists.append(watched)
     if case_id:
         return _analyze_in_background(req, case_id, run_id, files, cfg, report)
     try:

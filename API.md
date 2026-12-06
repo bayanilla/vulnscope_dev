@@ -41,9 +41,14 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `GET /compare` | The Compare reports page: saved runs to choose from, and earlier comparisons. |
 | `POST /compare` | Compares the ticked runs (multipart: `run_<id>=1` per run, optional `net_<id>` network names, `crosscheck=1`, `ioc_csv` files) and redirects to the result. |
 | `GET /compare/<time>/` | A saved comparison; `comparison.json`, `ioc_overlap.csv`, `vulnerability_overlap.csv`, and the all-networks Explorer `explorer.html` with its data `explorer.json` under it. |
+| `GET /observables` | Observables across cases: IOC matches, hosts with indicators, P1/P2 CVEs and pins, with their cases, first and last seen and count (query `q` searches values, case IDs and titles; `type` filters; `sort=cases\|last`). Also the watchlist. |
+| `GET /observables.json` | The same, as JSON: `observables` (each with `type`, `value`, `cases` [`id`, `title`, `status`], `first_seen`, `last_seen`, `count`, `recurring`, `watched`) and `watchlist` (`type`, `indicator`, `source_url`). Takes the same query. |
+| `POST /observables/watch` | Adds an indicator to the watchlist (form: `type` one of `ip`, `domain`, `url`, `hash`, `cve`, `package`, or `host` as its address; `value`; optional `source_url`). `POST /observables/unwatch` takes it off (form: `type`, `value`). Every new case analysis reads the watchlist as an extra IOC list. |
 
 Cases are saved as `<data folder>/cases/<id>/case.json` plus an append-only `timeline.jsonl`; each
-analysis stays an ordinary run, and the case lists its run IDs.
+analysis stays an ordinary run, and the case lists its run IDs. The observables index and the
+watchlist are `<data folder>/observables/index.json` and `watchlist.csv`; a case analysis keeps the
+watchlist it read as `in/observables_watchlist.csv` in its run folder.
 
 Run IDs are the report name (or 16 hex characters) and the time, such as
 `Plant-3-November_2026-11-01_09-00-00`. Paths under `/runs/<id>/` are confined to that run's output folder.
