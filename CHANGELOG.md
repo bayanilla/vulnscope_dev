@@ -6,6 +6,11 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **Incident report.** From Remediation on, a case's Incident report card links its report (summary, key
+  times and durations, scope and hosts, incident timeline, indicators and ATT&CK techniques, tasks,
+  evidence hashes, analyses and activity log) as HTML or Markdown, its indicators as CSV or a STIX 2.1
+  bundle, and its evidence manifest as CSV. It is a draft until the case is closed; closing saves the
+  final versions in the case folder (`cases/<id>/report/`).
 - **AWS CloudTrail.** CloudTrail files (S3 delivery `.json.gz`, JSON, JSON lines, the console CSV)
   are read into their own table. Built-in rules flag risky calls (failed or no-MFA sign-ins, root use,
   new keys and users, admin policies, opened firewall rules, logging turned off, secrets read from

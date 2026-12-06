@@ -19,6 +19,7 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `POST /cases/<id>/phase` | Moves the case on (form: `phase`, `triage` or `remediation`). |
 | `POST /cases/<id>/pin` | Keeps a host on the case as a lead (form: `host`, optional `why`). `POST /cases/<id>/unpin` takes it off (form: `host`). |
 | `POST /cases/<id>/close` | Closes the case (form: `outcome`, one of `remediated`, `accepted`, `benign`, `inconclusive`; optional `summary`). Refused while an analysis runs. |
+| `GET /cases/<id>/report.html` | The case's incident report (a draft until the case is closed, then the final version saved on close). `report.md` is the same in Markdown; `iocs.csv` (type, indicator, source run), `iocs.stix.json` (STIX 2.1 bundle of IP, domain, URL and file hash indicators) and `evidence-manifest.csv` (file, size, SHA-256 per analysis) download as attachments. |
 | `POST /cases/<id>/reopen` | Reopens a closed case, in Remediation (or Intake if it has no analysis). |
 | `GET /analyze` | The analysis form without a case (the old upload page). |
 | `POST /analyze-folder` | Analyzes a folder in place (multipart: `path`, optional `internal_nets`, `ioc_archive` IOC CSV, `skip_copies=1`, the `report_*` fields and `case`: `new` with the `case_*` fields to create an investigation, or a case id to add data to it; the case's page opens afterwards). A completed report's output folder (with `results.json`) is reopened instead, without reanalyzing; a folder with a `sites.csv` is analyzed one report per site and then compared. |
@@ -43,7 +44,8 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `GET /compare/<time>/` | A saved comparison; `comparison.json`, `ioc_overlap.csv`, `vulnerability_overlap.csv`, and the all-networks Explorer `explorer.html` with its data `explorer.json` under it. |
 
 Cases are saved as `<data folder>/cases/<id>/case.json` plus an append-only `timeline.jsonl`; each
-analysis stays an ordinary run, and the case lists its run IDs.
+analysis stays an ordinary run, and the case lists its run IDs. Closing a case saves its final report and exports
+under `cases/<id>/report/`.
 
 Run IDs are the report name (or 16 hex characters) and the time, such as
 `Plant-3-November_2026-11-01_09-00-00`. Paths under `/runs/<id>/` are confined to that run's output folder.

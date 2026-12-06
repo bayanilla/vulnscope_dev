@@ -7,7 +7,7 @@ import re
 
 from ..cases import CASE_ID
 from ..runname import RUN_ID
-from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
+from . import branding_page, case_report_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
 
 
 def _table(rows):
@@ -21,6 +21,8 @@ GET = _table([
     (rf"/cases/({CASE_ID})/?", cases_page.view),
     (rf"/cases/({CASE_ID})/add/?", cases_page.add_data),
     (rf"/cases/({CASE_ID})/status", cases_page.status),
+    (rf"/cases/({CASE_ID})/(report\.html|report\.md|iocs\.csv|iocs\.stix\.json|evidence-manifest\.csv)",
+     case_report_page.output),
     (r"/settings", settings.view),
     (r"/branding", branding_page.view),
     (r"/mappings/?", mappings_page.view),
