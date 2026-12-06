@@ -474,7 +474,9 @@ def _analyze_sites(req, folder: str, form: dict, case: dict | None = None):
     try:
         runs, cid = sites.analyze(app.data_dir, folder, _config(req, form.get("internal_nets", ""),
                                                                 form.get("skip_copies") == "1"),
-                                  log=lambda m: print(m, file=sys.stderr))
+                                  log=lambda m: print(m, file=sys.stderr),
+                                  before=(lambda run_id, files: cases.record_evidence(app.data_dir, case_id, run_id, files))
+                                  if case_id else None)
     except UserError as exc:
         if case_id:
             cases.fail_analysis(app.data_dir, case_id, str(exc))
@@ -516,6 +518,8 @@ def _open_report(req, folder: str, case: dict | None = None, form: dict | None =
     if case is not None:
         case_id = _case_start(req, case, form or {}, {"kind": "report", "path": folder},
                               f"Saved report filed from {folder}")
+        cases.record_evidence(app.data_dir, case_id, run_id, sorted(
+            p for n in os.listdir(folder) if not n.startswith(".") and os.path.isfile(p := os.path.join(folder, n))))
         cases.finish_analysis(app.data_dir, case_id, [run_id])
         app.last_report = {}
         return req.redirect(f"/cases/{case_id}/")
