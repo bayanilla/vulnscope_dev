@@ -122,6 +122,9 @@ Remediation → Report & close. On the **Team** page (`/team`) add your analysts
 are and set SLA targets; cases can then be assigned, and the list shows each case's SLA clock.
 Remediation → Report & close. **Metrics** (`/metrics`) shows how many cases come in and close, how
 long they take and how they end, by period, network and severity.
+Remediation → Report & close.
+**Observables** lists the indicators, hosts and CVEs seen across cases, marks those in more than one,
+and keeps a watchlist that every new case analysis also looks for.
 
 To analyze without a case, use **Analyze files** (`/analyze`). On that page:
 

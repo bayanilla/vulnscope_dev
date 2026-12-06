@@ -40,6 +40,12 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
   targets are set, cases over SLA. Bars show opened against closed per week, the backlog by age,
   time to close by severity, outcomes, cases by network and open load per assignee. Choose the last
   7, 30 or 90 days or all time, and filter by network and severity; `/metrics.json` gives the same figures.
+- **Observables across cases.** A new **Observables** page lists every IOC match, host with
+  indicators, P1 or P2 CVE and pin from all investigations, with the cases each appears in, first and
+  last seen and a count; values in 2 or more cases are marked recurring. Search, filter by type, sort by
+  cases or last seen, or get it all from `/observables.json`. A **watchlist** of indicators
+  (`observables/watchlist.csv`, the IOC list format) is kept there, and every new case analysis also
+  looks for it. A case page shows **Related cases** that share observables with it.
 - **AWS CloudTrail.** CloudTrail files (S3 delivery `.json.gz`, JSON, JSON lines, the console CSV)
   are read into their own table. Built-in rules flag risky calls (failed or no-MFA sign-ins, root use,
   new keys and users, admin policies, opened firewall rules, logging turned off, secrets read from

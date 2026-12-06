@@ -23,6 +23,7 @@ NAV_CSS = """.topnav{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 18px;pa
 NAV = [("cases", "/", "Investigations"), ("new", "/cases/new", "New investigation"),
        ("analyze", "/analyze", "Analyze files"), ("compare", "/compare", "Compare reports"),
        ("metrics", "/metrics", "Metrics")]
+       ("observables", "/observables", "Observables")]
 
 
 def nav(active: str = "") -> str:
