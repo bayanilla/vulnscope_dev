@@ -1022,12 +1022,12 @@ def write_html(fh, data: dict, ioc_drawer: list | None = None) -> None:
     details drawer, when it should name hosts differently from the map (the all-networks map does)."""
     from . import ioc_archive
     from html import escape
-    from .branding import EXPLORER_NAME, icon_data_uri, load as load_branding
+    from .branding import EXPLORER_NAME, display_logo_uri, icon_data_uri, load as load_branding
     from .report import FILE_CSP, HTML_OPEN
     from .theme_backgrounds import explorer_background_css
     brand = load_branding()
-    logo = brand.logo_data_uri()
-    brand_markup = ((f'<img class="brand-logo{brand.logo_class}" src="{logo}" alt="" aria-hidden="true">' if logo else "")
+    logo = display_logo_uri()
+    brand_markup = (f'<img class="brand-logo{brand.logo_class}" src="{logo}" alt="" aria-hidden="true">'
                     + (f'{escape(brand.prefix)} ' if brand.prefix else "") + "<b>VULNSCOPE</b>")
     report = data.get("report") or {}
     name = report.get("name") or ""

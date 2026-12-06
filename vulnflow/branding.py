@@ -1,7 +1,8 @@
 """Product name and logo for generated pages, with analyst-set branding.
 
 Analysts can replace the part of the name before "VulnScope" (for example "Ford VulnScope")
-and add a small logo shown to the left of the name. The choice is saved once per user in
+and add a small logo shown to the left of the name (the VulnScope emblem,
+``static/vulnscope-emblem.png``, is shown there when none is set). The choice is saved once per user in
 ``~/.vulnscope/branding.json`` (or ``$VULNSCOPE_HOME/branding.json``) so the upload page,
 the CLI, reports and the Explorer all use it. Pages generated before a change keep the
 branding they were made with.
@@ -218,17 +219,28 @@ def _default_icon() -> str:
     return "data:image/svg+xml;base64," + base64.b64encode(icon.read_bytes()).decode("ascii")
 
 
+@lru_cache(maxsize=1)
+def _default_logo() -> str:
+    logo = Path(__file__).with_name("static") / "vulnscope-emblem.png"
+    return "data:image/png;base64," + base64.b64encode(logo.read_bytes()).decode("ascii")
+
+
+def display_logo_uri() -> str:
+    """Top-left logo: the analyst's logo when one is set, otherwise the VulnScope emblem."""
+    return load().logo_data_uri() or _default_logo()
+
+
 def icon_data_uri() -> str:
     """Tab icon: the analyst's logo when one is set, otherwise the default icon."""
     return load().logo_data_uri() or _default_icon()
 
 
 def logo_img(css_class: str = "brand-logo") -> str:
-    """An <img> for the saved logo, or "" when none is set."""
+    """An <img> for the saved logo, or for the VulnScope emblem when none is set."""
     brand = load()
-    uri = brand.logo_data_uri()
+    uri = brand.logo_data_uri() or _default_logo()
     cls = (css_class + brand.logo_class).strip()
-    return f'<img class="{cls}" src="{uri}" alt="" aria-hidden="true">' if uri else ""
+    return f'<img class="{cls}" src="{uri}" alt="" aria-hidden="true">'
 
 
 def brand_html(css_class: str = "brand-logo") -> str:

@@ -47,7 +47,8 @@ class BrandingTests(unittest.TestCase):
     def test_default_is_plain_vulnscope(self):
         self.assertEqual(branding.product_name(), "VulnScope")
         self.assertTrue(branding.icon_data_uri().startswith("data:image/svg+xml"))
-        self.assertEqual(branding.logo_img(), "")
+        self.assertIn('class="brand-logo" src="data:image/png;base64,', branding.logo_img())
+        self.assertEqual(branding.display_logo_uri(), branding._default_logo())
 
     def test_prefix_cleaning(self):
         self.assertEqual(branding.clean_prefix("  Ford   Motor "), "Ford Motor")

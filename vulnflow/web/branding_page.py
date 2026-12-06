@@ -34,7 +34,7 @@ already generated keep the branding they were made with.</p>
 <label for="logo">Logo (optional)</label>
 <input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
 <div class="hint">PNG, JPEG, GIF or WebP, up to {max_kb} KB. A square or wide image with a transparent background works best.
-SVG isn't accepted. Leave empty to keep the current logo.</div>
+SVG isn't accepted. Leave empty to keep the current logo. Without a logo of your own, the VulnScope emblem is shown.</div>
 {remove}
 <label>Logo size</label>
 <div class="sizes" role="radiogroup" aria-label="Logo size">
