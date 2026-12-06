@@ -8,6 +8,7 @@ import re
 from ..cases import CASE_ID
 from ..runname import RUN_ID
 from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
+from . import attack_card  # noqa: F401  (registers the ATT&CK card on case pages)
 
 
 def _table(rows):

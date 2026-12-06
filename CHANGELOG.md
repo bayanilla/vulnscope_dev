@@ -6,6 +6,11 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **MITRE ATT&CK tags.** Each finding and host in `results.json` lists the ATT&CK techniques its
+  exposure and leads point to (`techniques`), and the run adds an `attack` summary (technique, name,
+  hosts, count) that includes CloudTrail's flagged calls. The technical report adds an **ATT&CK
+  techniques seen** table, and a case page an **ATT&CK** card linking each technique to
+  attack.mitre.org. Tags never change scores or priorities. See [METHODS.md](METHODS.md).
 - **AWS CloudTrail.** CloudTrail files (S3 delivery `.json.gz`, JSON, JSON lines, the console CSV)
   are read into their own table. Built-in rules flag risky calls (failed or no-MFA sign-ins, root use,
   new keys and users, admin policies, opened firewall rules, logging turned off, secrets read from
