@@ -12,6 +12,7 @@ from . import pins_page  # noqa: F401  (registers the Leads and Incident timelin
 from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, tasks_card, upload
 from . import branding_page, case_record_cards, cases_page, compare_page, folders, mappings_page, runs, settings, upload
 from . import branding_page, case_report_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
+from . import attack_card  # noqa: F401  (registers the ATT&CK card on case pages)
 
 
 def _table(rows):

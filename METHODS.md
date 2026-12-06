@@ -219,6 +219,16 @@ For each vulnerability:
   rationale and a written-out breakdown in the HTML report.
 - **Coverage:** scanned hosts never seen on the wire, and active servers that were never scanned.
 
+**ATT&CK tags** (`vulnflow/attack.py`) name the technique each pattern is consistent with; they
+are metadata and never change a score, priority or count. A vulnerable service with a public
+exploit reached from the internet is T1190 Exploit Public-Facing Application; a return connection is
+T1071 Application Layer Protocol; new internal RDP, SMB, SSH or WinRM sessions after contact are
+T1021.001, .002, .004 and .006; an upload over 20 MB to the outside address that reached the service
+is T1041 Exfiltration Over C2 Channel, and to any other address T1048 Exfiltration Over Alternative
+Protocol; possible spread is T1210 Exploitation of Remote Services. IPS/IDS alerts and IOC matches
+alone map to no technique. The run's `attack` summary adds the technique of each CloudTrail rule,
+counting flagged calls and their source addresses. Like the leads, a tag is not proof.
+
 Tuning: `--internal-net CIDR` (repeatable) sets what counts as inside; `--min-severity 0-4` sets the
 lowest Nessus severity scored (default 1, Low). Weights live at the top of `vulnflow/correlate.py`
 (`LATERAL_PORTS`, `EXTERNAL_ZONES`, `EXFIL_BYTES`, `BROAD_REACH`).

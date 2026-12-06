@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 
+from . import attack
 from .correlate import PRIORITY_LABELS
 from .branding import brand_html, icon_data_uri, product_name
 from .theme_backgrounds import texture_data
@@ -179,6 +180,8 @@ def _telemetry_report(res: dict, technical: bool) -> str:
               "1. Review alerts and exact IOC matches against surrounding telemetry and host logs.",
               "2. Obtain vulnerability scan data before assigning CVSS scores or remediation priorities.",
               "3. Confirm suspicious behavior with host evidence; network observations alone cannot prove compromise.", ""]
+    if technical:
+        lines += attack.markdown_section(res)
     report = "\n".join(lines) + "\n"
     if "ioc_matches" in res:
         from .ioc_archive import markdown_section
@@ -477,6 +480,7 @@ def technical_report(res: dict) -> str:
             L.append(f"| {g['ip']} | {_c(', '.join(g['services']))} | {g['sessions']} |")
         L.append("")
     L += _scanner_lines(res, True, "**Scanning hosts**")
+    L += attack.markdown_section(res)
     L += ["## 6. Output files", "",
           "- `executive_summary.md/.html`: leadership summary",
           "- `technical_report.md/.html`: this report",
