@@ -38,6 +38,8 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `GET /runs/<id>/contacts/<token>/search/<query>` | Hosts whose full Explorer lists hold a matching address, for the Explorer's host search (JSON `hosts`: `[host, side, first matching address, matches]`, `more`). `<query>` is a full IP (exact match), the start of one, or an IPv4 range `a.b.c.d/n`; anything else gets 400. Same token as above. |
 | `GET /runs/<id>/radar-status` | Whether a Cloudflare Radar token is configured. |
 | `POST /runs/<id>/radar` | Looks up one matched IP or domain IOC on Cloudflare Radar (JSON `type`, `value`). |
+| `GET /metrics` | Metrics over the investigations: tiles and bar charts (query `period=7\|30\|90\|all`, default 30; optional `network` and `severity`). |
+| `GET /metrics.json` | The same figures as JSON (same query): `counts`, `medians` (seconds and number of cases), `benign_rate`, `weekly`, `backlog_age`, `close_by_severity`, `outcomes`, `networks`, `assignees`. |
 | `GET /compare` | The Compare reports page: saved runs to choose from, and earlier comparisons. |
 | `POST /compare` | Compares the ticked runs (multipart: `run_<id>=1` per run, optional `net_<id>` network names, `crosscheck=1`, `ioc_csv` files) and redirects to the result. |
 | `GET /compare/<time>/` | A saved comparison; `comparison.json`, `ioc_overlap.csv`, `vulnerability_overlap.csv`, and the all-networks Explorer `explorer.html` with its data `explorer.json` under it. |
