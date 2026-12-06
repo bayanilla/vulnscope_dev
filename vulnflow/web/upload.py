@@ -12,7 +12,7 @@ import shutil
 import sys
 import traceback
 
-from .. import cases, multipart, resources, runname, saved, sites
+from .. import cases, multipart, resources, runname, saved, sites, team
 from ..branding import icon_data_uri, product_name
 from ..errors import UserError
 from ..parsers import FORMATS
@@ -104,7 +104,7 @@ placeholder="e.g. Plant 3 beaconing to unknown host" autocomplete="off">
 <label for="case_ticket">Ticket or reference</label>
 <input id="case_ticket" type="text" name="case_ticket" value="{case_ticket}" maxlength="60" placeholder="e.g. INC-4821" autocomplete="off">
 <label for="case_owner">Owner</label>
-<input id="case_owner" type="text" name="case_owner" value="{case_owner}" maxlength="60" placeholder="Who is working on it" autocomplete="off">
+<input id="case_owner" type="text" name="case_owner" value="{case_owner}" maxlength="60" placeholder="Who is working on it" autocomplete="off">{assignee}
 <label for="report_description">What happened and what is in scope</label>
 <textarea id="report_description" name="report_description" maxlength="2000" rows="3" placeholder="Who reported it, time window, hosts or subnets in scope&hellip;">{report_description}</textarea>
 </details></section>"""
@@ -156,7 +156,7 @@ def page(req, error: str = "", upload_open: bool = False, case: dict | None = No
         sev = last.get("severity") or "Medium"
         details = CASE_DETAILS.format(
             report_name=esc("name"), report_network=esc("network"), report_description=esc("description"),
-            case_ticket=esc("ticket"), case_owner=esc("owner"),
+            case_ticket=esc("ticket"), case_owner=esc("owner"), assignee=_assignee_field(app.data_dir),
             details_open=" open" if any(last.get(k) for k in ("network", "description", "ticket", "owner")) else "",
             severities="".join(f'<option{" selected" if s == sev else ""}>{s}</option>' for s in cases.SEVERITIES))
         case_field = '<input type="hidden" name="case" value="new">'
@@ -198,6 +198,15 @@ def page(req, error: str = "", upload_open: bool = False, case: dict | None = No
         busy_js=asset("busy.js"), picker_js=asset("folder_picker.js"), upload_js=asset("upload.js")))
 
 
+def _assignee_field(data_dir: str) -> str:
+    """The optional Assigned to select of a new investigation (only once there is a team)."""
+    names = team.analysts(data_dir)
+    if not names:
+        return ""
+    options = '<option value="">Unassigned</option>' + "".join(f"<option>{html.escape(n)}</option>" for n in names)
+    return f'\n<label for="case_assignee">Assigned to</label>\n<select id="case_assignee" name="case_assignee">{options}</select>'
+
+
 def analyze_page(req):
     """GET /analyze: the analysis form without a case."""
     page(req)
@@ -231,7 +240,14 @@ def _case_start(req, case: dict | None, fields: dict, source: dict, what: str) -
     if case is None:
         return None
     data_dir = req.app.data_dir
-    case_id = case.get("id") or cases.create(data_dir, cases.clean(fields))["id"]
+    if not case.get("id"):
+        from .cases_page import analyst
+        assignee = team.known(data_dir, str(fields.get("case_assignee") or ""))
+        case_id = cases.create(data_dir, {**cases.clean(fields), "assignee": assignee})["id"]
+        if assignee:
+            cases.log(data_dir, case_id, f"Assigned to {assignee}", by=analyst(req))
+    else:
+        case_id = case["id"]
     cases.start_analysis(data_dir, case_id, source, what)
     return case_id
 

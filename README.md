@@ -116,7 +116,8 @@ it at a folder (or upload files) and click **Create case and analyze folder**. S
 ticket, owner and scope are optional. The case opens on **Triage** when the analysis is done: its
 page links to the results and the Explorer, keeps notes and a timeline, and **Add data** analyzes
 more evidence together with what the case already has. A case moves Intake → Analysis → Triage →
-Remediation → Report & close.
+Remediation → Report & close. On the **Team** page (`/team`) add your analysts, choose who you
+are and set SLA targets; cases can then be assigned, and the list shows each case's SLA clock.
 
 To analyze without a case, use **Analyze files** (`/analyze`). On that page:
 

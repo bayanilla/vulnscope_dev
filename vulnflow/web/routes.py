@@ -7,7 +7,7 @@ import re
 
 from ..cases import CASE_ID
 from ..runname import RUN_ID
-from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
+from . import branding_page, cases_page, compare_page, folders, mappings_page, queue, runs, settings, upload
 
 
 def _table(rows):
@@ -22,6 +22,7 @@ GET = _table([
     (rf"/cases/({CASE_ID})/add/?", cases_page.add_data),
     (rf"/cases/({CASE_ID})/status", cases_page.status),
     (r"/settings", settings.view),
+    (r"/team/?", queue.view),
     (r"/branding", branding_page.view),
     (r"/mappings/?", mappings_page.view),
     (rf"/runs/({RUN_ID})/(.*)", runs.get),
@@ -37,6 +38,10 @@ POST = _table([
     (rf"/cases/({CASE_ID})/unpin", cases_page.unpin),
     (rf"/cases/({CASE_ID})/close", cases_page.close),
     (rf"/cases/({CASE_ID})/reopen", cases_page.reopen),
+    (rf"/cases/({CASE_ID})/assign", queue.assign),
+    (r"/team/me", queue.me),
+    (r"/team/analysts", queue.analysts),
+    (r"/team/sla", queue.targets),
     (r"/analyze-folder", upload.analyze_folder),
     (r"/folder-kind", upload.folder_kind),
     (r"/browse", folders.browse),

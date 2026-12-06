@@ -10,7 +10,7 @@ import re
 import threading
 from datetime import datetime
 
-from .. import cases
+from .. import cases, sla
 from ..runname import RUN_ID
 from . import jobs, upload
 from .pages import NAV_CSS, error_html, nav, page
@@ -69,6 +69,8 @@ table.leads form{display:inline}button.link{background:none;border:0;padding:0;m
 .tag.hot{color:#f59e0b;border-color:#f59e0b}
 .card select{padding:6px 8px;font:inherit;min-height:36px;width:100%;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:var(--radius)}
 .card label.f{display:block;font-weight:600;margin:8px 0 4px}
+.sla-over{color:#c0392b;font-weight:600}.sla-met,.sla-missed{color:var(--muted)}
+.tile.over b{color:#c0392b}
 table.src{display:table;width:100%;border-collapse:collapse;margin:0;font-size:.9rem}table.src td,table.src th{border:0;border-top:1px solid var(--line);padding:7px 8px;text-align:left}
 """
 
@@ -165,6 +167,44 @@ def _job_html(case: dict) -> str:
             + '<p class="hint">You can leave this page: the case moves to Triage when the analysis is done.</p>')
 
 SHOW = {"active": "Not closed", "attention": "Needs attention", "closed": "Closed", "all": "All"}
+VIEWS = {"everyone": "Everyone's cases", "mine": "My cases", "unassigned": "Unassigned"}
+SORTS = {"updated": "Recently updated", "severity": "Severity", "oldest": "Oldest first", "sla": "SLA soonest"}
+
+
+def _sla_meta(st: dict) -> tuple[str, str]:
+    """The running SLA clock for a case header: ("Triage SLA: 3h 10m left", kind)."""
+    text, kind = sla.summary(st)
+    if text and st.get("current"):
+        return f'{sla.clock_label(st["current"])} SLA: {text}', kind
+    return (f"SLA {text}", kind) if text else ("", "")
+
+
+def _choice(req, name: str, allowed: dict) -> str:
+    got = req.query.get(name, [""])[0]
+    return got if got in allowed else next(iter(allowed))
+
+
+def _sla_cell(st: dict) -> str:
+    """The SLA column: the running clock, "over by ..." emphasized, or met / missed."""
+    text, kind = sla.summary(st)
+    if not text:
+        return ""
+    clock = f'<div class="hint">{sla.clock_label(st["current"])}</div>' if st.get("current") else ""
+    return f'<span class="sla-{kind}">{html.escape(text)}</span>{clock}'
+
+
+def _sorted(rows: list[dict], sort: str, clocks: dict) -> list[dict]:
+    if sort == "severity":
+        rank = {s: n for n, s in enumerate(reversed(cases.SEVERITIES))}
+        return sorted(rows, key=lambda c: rank.get(c.get("severity", ""), len(rank)))
+    if sort == "oldest":
+        return sorted(rows, key=lambda c: (c.get("opened") or "", c["id"]))
+    if sort == "sla":
+        def left(c):
+            st = clocks[c["id"]]
+            return st[st["current"]]["remaining"] if st.get("current") else float("inf")
+        return sorted(rows, key=left)
+    return rows
 
 
 def _when(stamp: str | None) -> str:
@@ -204,26 +244,42 @@ def home(req):
     q = (req.query.get("q", [""])[0] or "").strip()
     show = req.query.get("show", ["active"])[0]
     show = show if show in SHOW else "active"
+    who, sort, me = _choice(req, "view", VIEWS), _choice(req, "sort", SORTS), analyst(req)
+    goals, at = sla.targets(data_dir), datetime.now()
+    clocks = {c["id"]: sla.status(c, goals, at) for c in everything}
     rows = [c for c in everything
             if (show == "all" or (show == "active" and c.get("status") != "closed") or c.get("status") == show)
-            and (not q or q.lower() in " ".join(str(c.get(k, "")) for k in ("id", "title", "network", "ticket", "owner")).lower())]
+            and (who == "everyone" or (who == "mine" and me and c.get("assignee") == me)
+                 or (who == "unassigned" and not c.get("assignee")))
+            and (not q or q.lower() in " ".join(str(c.get(k, "")) for k in ("id", "title", "network", "ticket", "owner", "assignee")).lower())]
+    rows = _sorted(rows, sort, clocks)
     counts = {k: sum(1 for c in everything if c.get("status") == k) for k in cases.STATUSES}
     tiles = "".join(f'<div class="tile"><b>{counts[k]}</b><span>{label}</span></div>' for k, label in cases.STATUSES.items())
-    options = "".join(f'<option value="{k}"{" selected" if k == show else ""}>{v}</option>' for k, v in SHOW.items())
+    over = sum(1 for c in everything if c.get("status") != "closed" and clocks[c["id"]]["over"])
+    tiles += (f'<a class="tile{" over" if over else ""}" href="/?sort=sla" style="color:inherit;text-decoration:none">'
+              f'<b>{over}</b><span>Over SLA</span></a>')
+    select = lambda name, label, chosen, items: (
+        f'<select name="{name}" aria-label="{label}">'
+        + "".join(f'<option value="{k}"{" selected" if k == chosen else ""}>{v}</option>' for k, v in items.items())
+        + "</select>")
     filters = (f'<form class="filters" method="get" action="/" role="search">'
-               f'<input type="search" id="q" name="q" value="{html.escape(q)}" placeholder="Search title, case ID, network, ticket or owner" aria-label="Search investigations">'
-               f'<select name="show" aria-label="Which investigations">{options}</select>'
-               f'<button type="submit" class="btn secondary">Show</button></form>')
+               f'<input type="search" id="q" name="q" value="{html.escape(q)}" placeholder="Search title, case ID, network, ticket, owner or assignee" aria-label="Search investigations">'
+               + select("show", "Which investigations", show, SHOW) + select("view", "Whose investigations", who, VIEWS)
+               + select("sort", "Sort by", sort, SORTS)
+               + '<button type="submit" class="btn secondary">Show</button></form>')
+    if who == "mine" and not me:
+        filters += '<p class="hint">My cases needs to know who you are: choose your name on the <a href="/team">Team</a> page.</p>'
     if rows:
         body_rows = "".join(
             f'<tr><td class="cid">{c["id"]}</td>'
             f'<td><a href="/cases/{c["id"]}/"><b>{html.escape(c.get("title", ""))}</b></a></td>'
             f'<td>{_minibar(c.get("phase", "intake"))}</td><td>{_pill(c.get("status", "open"))}</td>'
-            f'<td>{html.escape(c.get("severity", ""))}</td><td>{html.escape(c.get("network", ""))}</td>'
+            f'<td>{html.escape(c.get("severity", ""))}</td><td>{html.escape(c.get("assignee") or "")}</td>'
+            f'<td>{_sla_cell(clocks[c["id"]])}</td><td>{html.escape(c.get("network", ""))}</td>'
             f'<td>{len(c.get("analyses") or [])}</td><td class="hint">{_when(c.get("updated"))}</td></tr>'
             for c in rows)
         table = ('<div class="tablewrap"><table class="cases"><thead><tr><th>Case</th><th>Title</th><th>Phase</th>'
-                 '<th>Status</th><th>Severity</th><th>Network</th><th>Analyses</th><th>Updated</th></tr></thead>'
+                 '<th>Status</th><th>Severity</th><th>Assignee</th><th>SLA</th><th>Network</th><th>Analyses</th><th>Updated</th></tr></thead>'
                  f'<tbody>{body_rows}</tbody></table></div>')
     elif everything:
         table = '<p class="empty">No investigations match. <a href="/?show=all">Show all</a></p>'
@@ -240,7 +296,8 @@ def home(req):
             '<div class="btnrow"><a class="btn" href="/cases/new">New investigation</a></div></div>'
             f'<div class="tiles">{tiles}</div>{filters if everything else ""}{table}{unfiled}'
             '<p class="hint"><a href="/analyze">Analyze files without a case</a> · <a href="/settings">Security Assistant settings</a>'
-            ' · <a href="/branding">Branding</a></p>')
+            ' · <a href="/branding">Branding</a> · <a href="/team">Team and SLA targets</a>'
+            + (f' · You are {html.escape(me)}' if me else "") + '</p>')
     req.send(200, page("Investigations", body))
 
 
@@ -417,7 +474,11 @@ def view(req, case_id: str, error: str = ""):
     for key, label in (("network", ""), ("owner", "Owner: "), ("ticket", "Ref: ")):
         if case.get(key):
             meta.append(f"{label}{html.escape(case[key])}")
+    meta.append(f'Assigned: {html.escape(case["assignee"])}' if case.get("assignee") else "Unassigned")
     meta.append(f'Opened {_when(case.get("opened"))}')
+    clock, kind = _sla_meta(sla.status(case, sla.targets(app.data_dir)))
+    if clock:
+        meta.append(f'<span class="sla-{kind}">{html.escape(clock)}</span>')
     running = _job_running(app.data_dir, case)
     if not running:
         case = cases.load(app.data_dir, case_id) or case

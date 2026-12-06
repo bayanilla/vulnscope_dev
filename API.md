@@ -10,7 +10,7 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /` | Investigations: every case with its phase, status, severity and network (query `q` searches, `show=active\|attention\|closed\|all` filters). |
+| `GET /` | Investigations: every case with its phase, status, severity, assignee, SLA clock and network (query `q` searches, `show=active\|attention\|closed\|all` filters, `view=everyone\|mine\|unassigned`, `sort=updated\|severity\|oldest\|sla`). |
 | `GET /cases/new` | The analysis form as a new investigation. Both of its forms carry `case=new`. |
 | `GET /cases/<id>/` | A case: phase, analyses, details, notes and timeline. Case ids look like `VS-2026-014`. |
 | `GET /cases/<id>/add` | The analysis form, adding evidence to that case (both forms carry `case=<id>`). |
@@ -20,6 +20,11 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `POST /cases/<id>/pin` | Keeps a host on the case as a lead (form: `host`, optional `why`). `POST /cases/<id>/unpin` takes it off (form: `host`). |
 | `POST /cases/<id>/close` | Closes the case (form: `outcome`, one of `remediated`, `accepted`, `benign`, `inconclusive`; optional `summary`). Refused while an analysis runs. |
 | `POST /cases/<id>/reopen` | Reopens a closed case, in Remediation (or Intake if it has no analysis). |
+| `POST /cases/<id>/assign` | Assigns the case to an analyst on the team (form: `assignee`; empty unassigns). Logged on the timeline with who did it. |
+| `GET /team` | Team page: who you are, the analysts, the SLA targets. |
+| `POST /team/me` | Sets the `vs_analyst` cookie (form: `name`, one of the analysts; empty forgets it). An honor-system name, not a sign-in. |
+| `POST /team/analysts` | Adds an analyst (form: `name`) or removes one (`action=remove`). Kept in `<data folder>/analysts.json`. |
+| `POST /team/sla` | Saves SLA targets in hours (form: `<Severity>_triage`, `<Severity>_contain`), or `action=reset` for the defaults. Kept in `<data folder>/sla.json` (seconds). |
 | `GET /analyze` | The analysis form without a case (the old upload page). |
 | `POST /analyze-folder` | Analyzes a folder in place (multipart: `path`, optional `internal_nets`, `ioc_archive` IOC CSV, `skip_copies=1`, the `report_*` fields and `case`: `new` with the `case_*` fields to create an investigation, or a case id to add data to it; the case's page opens afterwards). A completed report's output folder (with `results.json`) is reopened instead, without reanalyzing; a folder with a `sites.csv` is analyzed one report per site and then compared. |
 | `POST /folder-kind` | Whether `path` is a completed report's output folder (JSON `{"report": true}`); the page then labels its button Open report. |
