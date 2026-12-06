@@ -59,6 +59,13 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
   analysis; earlier ones stay. A failed analysis keeps the case and says what went wrong. The old
   form is still there as **Analyze files** (`/analyze`) for work that doesn't need a case. Cases are
   plain files under `<data folder>/cases/`; runs are unchanged. See [API.md](API.md).
+- **Queue, assignment and SLA clocks.** A **Team** page (`/team`, linked from the investigations
+  list and settings) keeps the analysts' names, lets each browser say who is using it (an honor
+  system, not a sign-in) and sets SLA targets per severity: time to Triage and time to contain
+  (defaults Critical 1h/24h, High 4h/72h, Medium 24h/168h, Low 72h/720h). Cases can be assigned
+  from their page or the New investigation form, logged with who did it. The investigations list
+  adds Assignee and SLA columns, an **Over SLA** tile, My cases and Unassigned views and a sort
+  (updated, severity, oldest, SLA soonest); the case header shows the assignee and the running clock.
 
 - **Microsoft Defender for Endpoint network events.** `DeviceNetworkEvents` and `DeviceNetworkInfo`
   exports are read as their own format (`mde`): CSV from the Defender portal or Microsoft Sentinel,

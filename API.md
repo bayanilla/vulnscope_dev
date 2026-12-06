@@ -10,7 +10,7 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /` | Investigations: every case with its phase, status, severity and network (query `q` searches, `show=active\|attention\|closed\|all` filters). |
+| `GET /` | Investigations: every case with its phase, status, severity, assignee, SLA clock and network (query `q` searches, `show=active\|attention\|closed\|all` filters, `view=everyone\|mine\|unassigned`, `sort=updated\|severity\|oldest\|sla`). |
 | `GET /cases/new` | The analysis form as a new investigation. Both of its forms carry `case=new`. |
 | `GET /cases/<id>/` | A case: phase, analyses, details, notes and timeline. Case ids look like `VS-2026-014`. |
 | `GET /cases/<id>/add` | The analysis form, adding evidence to that case (both forms carry `case=<id>`). |
@@ -26,6 +26,11 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `POST /cases/<id>/tasks` | Adds a remediation task (form: `text`, optional `owner` and `due` as YYYY-MM-DD). `POST /cases/<id>/tasks/status` marks one `done`, `dropped` or `open` (form: `task`, e.g. `T1`, and `status`); `POST /cases/<id>/tasks/edit` changes it (form: `task`, any of `text`, `owner`, `due`). Refused on a closed case. |
 | `POST /cases/<id>/times` | Sets or clears key incident times (form: `first_activity`, `detected`, `contained`, `eradicated`, each `YYYY-MM-DDTHH:MM` or empty; fields left out are kept). Refused on a closed case. |
 | `GET /cases/<id>/evidence.json` | Download: every analysis's evidence manifest (`case`, `exported`, `manifests`: each with `run`, `hashed` and `files` with `path`, `size`, `mtime`, `sha256`, and `changed`/`previous_sha256` or `error`). |
+| `POST /cases/<id>/assign` | Assigns the case to an analyst on the team (form: `assignee`; empty unassigns). Logged on the timeline with who did it. |
+| `GET /team` | Team page: who you are, the analysts, the SLA targets. |
+| `POST /team/me` | Sets the `vs_analyst` cookie (form: `name`, one of the analysts; empty forgets it). An honor-system name, not a sign-in. |
+| `POST /team/analysts` | Adds an analyst (form: `name`) or removes one (`action=remove`). Kept in `<data folder>/analysts.json`. |
+| `POST /team/sla` | Saves SLA targets in hours (form: `<Severity>_triage`, `<Severity>_contain`), or `action=reset` for the defaults. Kept in `<data folder>/sla.json` (seconds). |
 | `GET /analyze` | The analysis form without a case (the old upload page). |
 | `POST /analyze-folder` | Analyzes a folder in place (multipart: `path`, optional `internal_nets`, `ioc_archive` IOC CSV, `skip_copies=1`, the `report_*` fields and `case`: `new` with the `case_*` fields to create an investigation, or a case id to add data to it; the case's page opens afterwards). A completed report's output folder (with `results.json`) is reopened instead, without reanalyzing; a folder with a `sites.csv` is analyzed one report per site and then compared. |
 | `POST /folder-kind` | Whether `path` is a completed report's output folder (JSON `{"report": true}`); the page then labels its button Open report. |

@@ -14,6 +14,7 @@ from . import branding_page, case_record_cards, cases_page, compare_page, folder
 from . import branding_page, case_report_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
 from . import attack_card  # noqa: F401  (registers the ATT&CK card on case pages)
 from . import branding_page, cases_page, compare_page, explorer_pin, folders, mappings_page, runs, settings, upload
+from . import branding_page, cases_page, compare_page, folders, mappings_page, queue, runs, settings, upload
 
 
 def _table(rows):
@@ -31,6 +32,7 @@ GET = _table([
     (rf"/cases/({CASE_ID})/(report\.html|report\.md|iocs\.csv|iocs\.stix\.json|evidence-manifest\.csv)",
      case_report_page.output),
     (r"/settings", settings.view),
+    (r"/team/?", queue.view),
     (r"/branding", branding_page.view),
     (r"/mappings/?", mappings_page.view),
     (rf"/runs/({RUN_ID})/(.*)", runs.get),
@@ -51,6 +53,10 @@ POST = _table([
     (rf"/cases/({CASE_ID})/tasks/status", tasks_card.status),
     (rf"/cases/({CASE_ID})/tasks/edit", tasks_card.edit),
     (rf"/cases/({CASE_ID})/times", case_record_cards.times),
+    (rf"/cases/({CASE_ID})/assign", queue.assign),
+    (r"/team/me", queue.me),
+    (r"/team/analysts", queue.analysts),
+    (r"/team/sla", queue.targets),
     (r"/analyze-folder", upload.analyze_folder),
     (r"/folder-kind", upload.folder_kind),
     (r"/browse", folders.browse),

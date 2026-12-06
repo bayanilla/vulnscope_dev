@@ -273,6 +273,9 @@ the Security Assistant on the built-in offline provider (or a model on your own 
 - Branding has no password; anyone who can open the upload page can change it (its form needs the
   page's CSRF token like every other post). Logos are checked by content (PNG, JPEG, GIF, WebP; SVG refused) and embedded as `data:` images,
   so they cannot run code.
+- Analyst names (Team page) are an honor system, not authentication: the `vs_analyst` cookie
+  (HttpOnly, SameSite=Strict) only says who a browser claims to be, for assignment, My cases and
+  "who did it" on the timeline. Anyone who can open the upload page can pick any name.
 - Run folders and reports are created readable by your account only.
 - A `.gz` input may expand to at most 200 times its size (minimum 256 MB). Set
   `VULNSCOPE_MAX_GZ_BYTES` for unusually compressible logs.
