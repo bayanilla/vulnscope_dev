@@ -72,6 +72,35 @@ table.leads form{display:inline}button.link{background:none;border:0;padding:0;m
 table.src{display:table;width:100%;border-collapse:collapse;margin:0;font-size:.9rem}table.src td,table.src th{border:0;border-top:1px solid var(--line);padding:7px 8px;text-align:left}
 """
 
+# Cards on a case page beyond the built-in ones. Each feature module registers its own with
+# ``card(slot, order)``: a function ``(req, case) -> str`` (empty string for nothing). Slots: "top"
+# (under the stepper, full width), "main" (main column, after Start here) and "aside" (right
+# column, before Add a note). Lower ``order`` comes first; built-in cards sit at order 50.
+CARDS: dict[str, list[tuple[int, object]]] = {"top": [], "main": [], "aside": []}
+
+
+def card(slot: str, order: int = 100):
+    """Decorator: show ``fn(req, case)`` in ``slot`` of every case page."""
+    def register(fn):
+        CARDS[slot].append((order, fn))
+        CARDS[slot].sort(key=lambda t: t[0])
+        return fn
+    return register
+
+
+def _cards(req, case: dict, slot: str, before: int | None = None, after: int | None = None) -> str:
+    out = []
+    for order, fn in CARDS[slot]:
+        if (before is not None and order >= before) or (after is not None and order < after):
+            continue
+        try:
+            out.append(fn(req, case) or "")       # type: ignore[operator]
+        except Exception:                          # one broken card never takes the case page down
+            import traceback
+            traceback.print_exc()
+    return "".join(out)
+
+
 STAGES = [("queued", "Queued"), ("read", "Read and normalize"), ("correlate", "Correlate"), ("report", "Build reports and Explorer")]
 STATUS_SCRIPT = """<script>(function(){const url=location.pathname.replace(/\\/?$/,"/")+"status";
 const tick=async()=>{try{const r=await fetch(url,{cache:"no-store"});const j=await r.json();
@@ -297,7 +326,7 @@ def _pin_form(app, case_id: str, host: str, why: str, unpin: bool = False) -> st
 def _leads_card(req, case: dict) -> str:
     """Start here: the top hosts of the latest analysis, each with Explorer links and a pin."""
     app, case_id = req.app, case["id"]
-    pinned = {p.get("host"): p for p in case.get("pins") or []}
+    pinned = {p.get("host"): p for p in case.get("pins") or [] if (p.get("kind") or "host") == "host"}
     latest = next((r for r in reversed(case.get("analyses") or []) if os.path.isdir(app.run_out(r))), None)
     rows = []
     top = leads(app.run_out(latest)) if latest else []
@@ -312,6 +341,8 @@ def _leads_card(req, case: dict) -> str:
                 f'<a href="/runs/{latest}/explorer.html#investigate={q}" target="_blank" rel="noopener">Investigate</a>')
 
     for p in case.get("pins") or []:
+        if (p.get("kind") or "host") != "host":
+            continue                               # other kinds have their own card
         host = p.get("host", "")
         rows.append(f'<tr><td><b>{html.escape(host)}</b> <span class="tag hot">Pinned</span>'
                     f'<div class="hint">{html.escape(p.get("why") or "")}</div></td><td>{links(host)}</td>'
@@ -396,7 +427,8 @@ def view(req, case_id: str, error: str = ""):
                        f'<button type="submit" class="btn">Move to {cases.phase_label(nxt)}</button></form>')
     timeline = "".join(
         f'<li class="{html.escape(e.get("kind", "event"))}"><time datetime="{html.escape(e.get("at", ""))}">'
-        f'{_when(e.get("at"))}</time><span>{html.escape(e["text"])}</span></li>' for e in events)
+        f'{_when(e.get("at"))}</time><span>{(html.escape(e["by"]) + ": ") if e.get("by") else ""}{html.escape(e["text"])}</span></li>'
+        for e in events)
     about = "".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>"
                     for p in (case.get("description") or "").split("\n\n") if p.strip())
     body = (f'<style>{CSS}</style>{nav()}'
@@ -405,14 +437,17 @@ def view(req, case_id: str, error: str = ""):
             f'<div class="meta"><span class="cid">{case_id}</span>{"<span>·</span>".join(f"<span>{m}</span>" for m in meta)}</div></div>'
             f'<div class="btnrow">{"".join(actions)}</div></div>'
             f'<ol class="stepper" aria-label="Phase">{steps}</ol>{error_html(error)}{alert}'
+            + _cards(req, case, "top") +
             '<div class="cols"><div class="main">'
             + (f'<section class="card"><h2>Analysis running</h2><div id="job" aria-live="polite">{_job_html(case)}</div></section>'
                if running else "")
             + ("" if running else _leads_card(req, case))
+            + _cards(req, case, "main", before=50)
             + f'<section class="card"><h2>Analyses</h2>{_analyses(req, case)}</section>'
             + (f'<section class="card"><h2>What happened and what is in scope</h2>{about}</section>' if about else "")
+            + _cards(req, case, "main", after=50)
             + f'<section class="card"><h2>Timeline</h2><ul class="plain timeline">{timeline}</ul></section>'
-            + '</div><aside>' + ("" if running else _close_card(req, case)) +
+            + '</div><aside>' + ("" if running else _close_card(req, case)) + _cards(req, case, "aside") +
             f'<section class="card"><h2><label for="note">Add a note</label></h2>'
             f'<form method="post" action="/cases/{case_id}/notes"><input type="hidden" name="csrf" value="{app.csrf}">'
             f'<textarea id="note" name="note" rows="3" maxlength="{cases.NOTE_MAX}" placeholder="What you found, decided or still need to check"></textarea>'
@@ -484,12 +519,15 @@ def _act(req, case_id: str, do):
 
 def pin(req, case_id: str):
     """POST /cases/<id>/pin: keep a host on the case as a lead."""
-    _act(req, case_id, lambda f: cases.pin(req.app.data_dir, case_id, f.get("host", ""), f.get("why", "")))
+    _act(req, case_id, lambda f: cases.pin(req.app.data_dir, case_id, f.get("value") or f.get("host", ""),
+                                           f.get("why", ""), f.get("kind") or "host", f.get("when", ""),
+                                           f.get("source", "")))
 
 
 def unpin(req, case_id: str):
     """POST /cases/<id>/unpin."""
-    _act(req, case_id, lambda f: cases.unpin(req.app.data_dir, case_id, f.get("host", "")))
+    _act(req, case_id, lambda f: cases.unpin(req.app.data_dir, case_id, f.get("value") or f.get("host", ""),
+                                             f.get("kind") or "host"))
 
 
 def close(req, case_id: str):

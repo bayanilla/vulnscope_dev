@@ -302,7 +302,12 @@ def _analyze_in_background(req, case_id: str, run_id: str, files: list[str], cfg
         "state": "queued", "stage": "queued", "run": run_id, "queued": cases.now(),
         "files": len(files), "sources": jobs.sources(files, cfg.ioc_lists)}))
 
+    hashed: list[bool] = []
+
     def analyze(progress):
+        if not hashed:                     # chain of custody: hash once, before anything is read
+            cases.record_evidence(data_dir, case_id, run_id, files)
+            hashed.append(True)
         run(files, os.path.join(root, "out"), cfg, workdir=root, report=report, progress=progress)
 
     jobs.submit(case_id, lambda: jobs.run_for_case(data_dir, case_id, run_id, analyze,
