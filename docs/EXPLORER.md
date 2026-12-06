@@ -31,6 +31,17 @@ The view switcher offers:
   Organic layouts; type a host, IP, CVE or domain at the top to start a new case. Pivots read only
   the report's own data; nothing is looked up online.
 
+## Pin to case
+
+Opened through VulnScope for an analysis that belongs to an open investigation, the Explorer can keep
+leads on the case. **Pin to case** is on a host's panel and on the selected entity in Investigate
+(an outside address, IOC domain, source article, CVE, IPS alert with the first time it was seen, AWS
+identity or access key, flagged AWS call). In the Timeline, clicking an alert, an IOC lookup or a
+flagged AWS call offers to pin it with its time, so it goes on the case's incident timeline. Each pin
+asks for an optional reason and says "Pinned to VS-2026-001" when it is kept. Flows are drawn as
+lines and can't be pinned one by one. The file opened from disk, a reopened report and a closed case
+have no pin controls.
+
 ## Hosts and peers
 
 Click a host, or pick it from the host list (grouped by subnet, riskiest first), and the camera

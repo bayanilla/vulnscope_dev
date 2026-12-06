@@ -34,6 +34,14 @@ const CALLS = ((CL && CL.flagged) || []).map(f => ({f, h: (Date.parse(f.ts) - T0
   .filter(c => c.h >= 0 && c.h <= HRS);
 const callHost = c => nodeIdx.has(c.f.ip) ? nodeIdx.get(c.f.ip) : -1;
 const callText = f => `${f.title}: ${f.event}${f.count > 1 ? ' ×' + f.count : ''} by ${f.identity || '?'} from ${f.ip || f.caller || '?'}`;
+// pin to case (casepin.js, only when served for an open case): offer the alert ("a:k"), IOC lookup ("l:k") or flagged call ("c:k") just clicked
+function offerPin(ev) {
+  if (!window.VSPin) return;
+  const t = ev[0], k = +ev.slice(2), a = t === 'a' ? T.alerts[k] : t === 'l' ? T.ioc_lookups[k] : null, c = t === 'c' ? CALLS[k] : null;
+  if (a && t === 'a') VSPin.offer('alert', `${a[3]}: ${a[2]} → ${alertDst(a)}`, when(a[0]));
+  else if (a) VSPin.offer('event', `${hostName(a[1])} looked up ${a[2]}`, when(a[0]));
+  else if (c) VSPin.offer('alert', 'AWS ' + callText(c.f), c.f.ts);
+}
 const telemetryOnly = !D.vulnerability_data_available;
 // shared services (DNS, AD, proxy, file and print): hosts that more than 25 others talk to; traffic to them is expected
 const deg = new Map(); for (const [a, b] of D.links || []) { deg.set(a, (deg.get(a) || 0) + 1); deg.set(b, (deg.get(b) || 0) + 1); }
@@ -220,12 +228,12 @@ function build() {
   alertLabels();
   scene.add(am); pick.push({obj: am, info: k => { const [h, hi, src, name, blocked] = T.alerts[k];
     return `<b>${blocked ? 'Blocked' : '<span class="bad">Not blocked</span>'} IPS alert</b> · ${fmt(h)}<br>${esc(name)}<br><span class="mono">${esc(src)}</span> → ${esc(alertDst(T.alerts[k]))}${isNode(hi) ? '<br>Click to open the host' : ''}`; },
-    click: k => isNode(T.alerts[k][1]) && openHost(N[T.alerts[k][1]].id)});
+    click: k => { offerPin('a:' + k); if (isNode(T.alerts[k][1])) openHost(N[T.alerts[k][1]].id); }});
   if (T.ioc_lookups.length) {
     const im = new THREE.InstancedMesh(new THREE.SphereGeometry(2.2, 10, 8), new THREE.MeshBasicMaterial({color: COL.pink}), T.ioc_lookups.length);
     T.ioc_lookups.forEach(([h, hi], k) => { m4.makeTranslation(...ptAt(hi, h)); im.setMatrixAt(k, m4); });
     scene.add(im); pick.push({obj: im, info: k => { const [h, hi, q] = T.ioc_lookups[k]; return `<b class="bad">IOC domain lookup</b> · ${fmt(h)}<br>${esc(hostName(hi))} asked for <span class="mono">${esc(q)}</span>${isNode(hi) ? '<br>Click to open the host' : ''}`; },
-      click: k => isNode(T.ioc_lookups[k][1]) && openHost(N[T.ioc_lookups[k][1]].id)});
+      click: k => { offerPin('l:' + k); if (isNode(T.ioc_lookups[k][1])) openHost(N[T.ioc_lookups[k][1]].id); }});
     const [h, hi, q] = T.ioc_lookups[0], nAll = T.ioc_lookups_total || T.ioc_lookups.length; const p = ptAt(hi, h); label(`IOC lookups: ${q}` + (nAll > 1 ? ` (${nAll.toLocaleString()}×)` : ''), p[0], p[1] - 10, p[2], 'hot');
   }
   if (CALLS.length) {
@@ -246,7 +254,7 @@ function build() {
     }
     pick.push({obj: cm, info: k => { const f = CALLS[k].f;
       return `<b class="${f.severity === 'high' ? 'bad' : ''}">Flagged AWS call · ${esc(f.severity)}</b> · ${fmt(CALLS[k].h)}<br>${esc(f.title)}<br><span class="mono">${esc(f.event)}</span>${f.count > 1 ? ' ×' + f.count : ''} by ${esc(f.identity || '?')}<br>from <span class="mono">${esc(f.ip || f.caller || '?')}</span>${f.error ? ' · ' + esc(f.error) : ''}${isNode(callHost(CALLS[k])) ? '<br>Click to open the host' : ''}`; },
-      click: k => isNode(callHost(CALLS[k])) && openHost(N[callHost(CALLS[k])].id)});
+      click: k => { offerPin('c:' + k); if (isNode(callHost(CALLS[k]))) openHost(N[callHost(CALLS[k])].id); }});
   }
   winRings = [circle(R + 3, 0, COL.cyan, .9), circle(R + 3, 0, COL.cyan, .9)];
   controls(); built = true;
@@ -267,9 +275,9 @@ function setWindow(h) {
   winLines = segs(f => inWin(f[0], h), .9);
   allLines.material.opacity = .06; winRings[0].position.x = tx(h); winRings[1].position.x = tx(h + WIN);
   const inW = T.flows.filter(f => inWin(f[0], h)), c = k => inW.filter(k).length, real = runCount(h);
-  const evs = T.alerts.map((a, k) => ({h: a[0], k, html: `<button type="button" class="ev${a[4] ? ' blk' : ''}" data-alert="${k}"><span class="tm">${fmt(a[0]).slice(6)}</span>${esc(a[3].replace(/\(.*?\)/g, ''))} → ${esc(alertDst(a))}</button>`}))
-    .concat(T.ioc_lookups.map(a => ({h: a[0], html: `<button type="button" class="ev"${isNode(a[1]) ? ` data-host="${esc(N[a[1]].id)}"` : ''}><span class="tm">${fmt(a[0]).slice(6)}</span>${esc(hostName(a[1]))} looked up ${esc(a[2])}</button>`})))
-    .concat(CALLS.map(c => ({h: c.h, html: `<button type="button" class="ev${c.f.severity === 'high' ? '' : ' blk'}"${isNode(callHost(c)) ? ` data-host="${esc(N[callHost(c)].id)}"` : ''}><span class="tm">${fmt(c.h).slice(6)}</span>AWS: ${esc(callText(c.f))}</button>`})))
+  const evs = T.alerts.map((a, k) => ({h: a[0], k, html: `<button type="button" class="ev${a[4] ? ' blk' : ''}" data-alert="${k}" data-ev="a:${k}"><span class="tm">${fmt(a[0]).slice(6)}</span>${esc(a[3].replace(/\(.*?\)/g, ''))} → ${esc(alertDst(a))}</button>`}))
+    .concat(T.ioc_lookups.map((a, k) => ({h: a[0], html: `<button type="button" class="ev" data-ev="l:${k}"${isNode(a[1]) ? ` data-host="${esc(N[a[1]].id)}"` : ''}><span class="tm">${fmt(a[0]).slice(6)}</span>${esc(hostName(a[1]))} looked up ${esc(a[2])}</button>`})))
+    .concat(CALLS.map((c, k) => ({h: c.h, html: `<button type="button" class="ev${c.f.severity === 'high' ? '' : ' blk'}" data-ev="c:${k}"${isNode(callHost(c)) ? ` data-host="${esc(N[callHost(c)].id)}"` : ''}><span class="tm">${fmt(c.h).slice(6)}</span>AWS: ${esc(callText(c.f))}</button>`})))
     .filter(e => inWin(e.h, h)).sort((a, b) => a.h - b.h);
   const what = T.sampled ? ' drawn' : '';
   $('tl-win').innerHTML = `<div class="row"><span>${fmt(h)} → +${WIN < 1 ? WIN * 60 + ' min' : WIN + ' h'}</span><b>${inW.length.toLocaleString()} flows${what}</b></div>`
@@ -281,6 +289,7 @@ function setWindow(h) {
     + (evs.length ? `<h3 style="margin-top:10px">Events (${evs.length})</h3><div class="tl-evs">${evs.slice(0, 200).map(e => e.html).join('')}</div>` : `<p>No alerts${CALLS.length ? ', flagged AWS calls' : ''} or IOC lookups in this window.</p>`);
   $('tl-win').querySelectorAll('[data-alert]').forEach(b => b.onclick = () => { const a = T.alerts[+b.dataset.alert]; if (isNode(a[1])) openHost(N[a[1]].id); });
   $('tl-win').querySelectorAll('[data-host]').forEach(b => b.onclick = () => openHost(b.dataset.host));
+  if (window.VSPin) $('tl-win').querySelectorAll('[data-ev]').forEach(b => b.addEventListener('click', () => offerPin(b.dataset.ev)));
 }
 function setupSide() {
   const sc = $('tl-scrub'); sc.max = Math.max(0, HRS - WIN);

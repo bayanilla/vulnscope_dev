@@ -7,7 +7,7 @@ import re
 
 from ..cases import CASE_ID
 from ..runname import RUN_ID
-from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
+from . import branding_page, cases_page, compare_page, explorer_pin, folders, mappings_page, runs, settings, upload
 
 
 def _table(rows):
@@ -34,6 +34,7 @@ POST = _table([
     (rf"/cases/({CASE_ID})/notes", cases_page.note),
     (rf"/cases/({CASE_ID})/phase", cases_page.phase),
     (rf"/cases/({CASE_ID})/pin", cases_page.pin),
+    (rf"/cases/({CASE_ID})/pin\.json", explorer_pin.pin),
     (rf"/cases/({CASE_ID})/unpin", cases_page.unpin),
     (rf"/cases/({CASE_ID})/close", cases_page.close),
     (rf"/cases/({CASE_ID})/reopen", cases_page.reopen),
