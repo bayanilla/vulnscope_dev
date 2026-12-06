@@ -88,6 +88,15 @@ def card(slot: str, order: int = 100):
     return register
 
 
+def analyst(req) -> str:
+    """The name of the analyst using this browser, stamped on what they do to a case ("by").
+    Empty until the queue feature sets it (see ANALYST)."""
+    return ANALYST(req) if ANALYST else ""
+
+
+ANALYST = None                                     # set to a function (req) -> str by the assignment feature
+
+
 def _cards(req, case: dict, slot: str, before: int | None = None, after: int | None = None) -> str:
     out = []
     for order, fn in CARDS[slot]:
@@ -488,7 +497,7 @@ def note(req, case_id: str):
     if form is None:
         return
     try:
-        cases.add_note(req.app.data_dir, case_id, form.get("note", ""))
+        cases.add_note(req.app.data_dir, case_id, form.get("note", ""), analyst(req))
     except cases.CaseError as exc:
         return view(req, case_id, str(exc))
     req.redirect(f"/cases/{case_id}/")
