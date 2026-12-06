@@ -18,6 +18,8 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `POST /cases/<id>/notes` | Adds a note to the case's timeline (form: `note`). |
 | `POST /cases/<id>/phase` | Moves the case on (form: `phase`, `triage` or `remediation`). |
 | `POST /cases/<id>/pin` | Keeps a lead on the case (form: `value`, or `host` for a host; optional `kind`, one of `host` (default), `ip`, `domain`, `url`, `hash`, `cve`, `identity`, `alert`, `event`; `when`, an ISO date and time that puts it on the incident timeline; `why`; `source`, the run id it came from). `POST /cases/<id>/unpin` takes it off (form: `kind` and `value`, or `host`). |
+| `POST /cases/<id>/pin` | Keeps a host on the case as a lead (form: `host`, optional `why`). `POST /cases/<id>/unpin` takes it off (form: `host`). |
+| `POST /cases/<id>/pin.json` | Pin to case from the Explorer. JSON: `csrf`, `kind` (one of `cases.PIN_KINDS`), `value`, optional `why` and `when` (ISO time), `source` (the run id, which must be one of the case's analyses). Answers `{ok, case, pins, added}` or `{error}`; refused (409) for a closed case. |
 | `POST /cases/<id>/close` | Closes the case (form: `outcome`, one of `remediated`, `accepted`, `benign`, `inconclusive`; optional `summary`). Refused while an analysis runs. |
 | `GET /cases/<id>/report.html` | The case's incident report (a draft until the case is closed, then the final version saved on close). `report.md` is the same in Markdown; `iocs.csv` (type, indicator, source run), `iocs.stix.json` (STIX 2.1 bundle of IP, domain, URL and file hash indicators) and `evidence-manifest.csv` (file, size, SHA-256 per analysis) download as attachments. |
 | `POST /cases/<id>/reopen` | Reopens a closed case, in Remediation (or Intake if it has no analysis). |

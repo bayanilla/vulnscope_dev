@@ -13,6 +13,7 @@ from . import branding_page, cases_page, compare_page, folders, mappings_page, r
 from . import branding_page, case_record_cards, cases_page, compare_page, folders, mappings_page, runs, settings, upload
 from . import branding_page, case_report_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
 from . import attack_card  # noqa: F401  (registers the ATT&CK card on case pages)
+from . import branding_page, cases_page, compare_page, explorer_pin, folders, mappings_page, runs, settings, upload
 
 
 def _table(rows):
@@ -42,6 +43,7 @@ POST = _table([
     (rf"/cases/({CASE_ID})/notes", cases_page.note),
     (rf"/cases/({CASE_ID})/phase", cases_page.phase),
     (rf"/cases/({CASE_ID})/pin", cases_page.pin),
+    (rf"/cases/({CASE_ID})/pin\.json", explorer_pin.pin),
     (rf"/cases/({CASE_ID})/unpin", cases_page.unpin),
     (rf"/cases/({CASE_ID})/close", cases_page.close),
     (rf"/cases/({CASE_ID})/reopen", cases_page.reopen),

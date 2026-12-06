@@ -29,6 +29,12 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
   hosts, count) that includes CloudTrail's flagged calls. The technical report adds an **ATT&CK
   techniques seen** table, and a case page an **ATT&CK** card linking each technique to
   attack.mitre.org. Tags never change scores or priorities. See [METHODS.md](METHODS.md).
+- **Pin to case from the Explorer.** Opened through VulnScope for an analysis of an open
+  investigation, the Explorer offers **Pin to case** on a host's panel, on an Investigate entity
+  (host, outside address, IOC domain, source article, CVE, IPS alert, AWS identity or key, flagged
+  call) and on an alert, IOC lookup or flagged AWS call clicked in the Timeline (pinned with its time).
+  The pin keeps its kind, the analysis it came from and who pinned it. Opened from disk, or as a
+  reopened report, the Explorer has no pin controls.
 - **AWS CloudTrail.** CloudTrail files (S3 delivery `.json.gz`, JSON, JSON lines, the console CSV)
   are read into their own table. Built-in rules flag risky calls (failed or no-MFA sign-ins, root use,
   new keys and users, admin policies, opened firewall rules, logging turned off, secrets read from

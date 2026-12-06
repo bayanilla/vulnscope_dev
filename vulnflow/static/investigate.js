@@ -626,7 +626,8 @@ function renderProps() {
   p.innerHTML = `<div class="iv-ehead"><span class="ico" style="background:${esc(e.color)}"><img alt="" src="${T.icon}"></span><div><div class="ty">${esc(T.name)}</div><h2>${esc(e.full || e.label)}</h2></div></div>` +
     `<h3>Properties</h3><table class="iv-kv">${e.props.map(([k, v, raw]) => `<tr><td>${esc(k)}</td><td>${raw ? v : esc(v)}</td></tr>`).join('')}</table>` +
     (pv ? `<h3>Pivots</h3>${pv}` : '') +
-    (hostIp ? `<button type="button" class="iv-goto" data-host="${esc(hostIp)}">Show this host in the network view</button>` : '');
+    (hostIp ? `<button type="button" class="iv-goto" data-host="${esc(hostIp)}">Show this host in the network view</button>` : '') +
+    (window.VSPin ? VSPin.entity(e) : '');   // pin to case (casepin.js, only when served for an open case)
 }
 $('iv-props').addEventListener('click', ev => {
   const b = ev.target.closest('.iv-pv'); if (b && selected) { togglePivot(selected, b.dataset.pk); renderProps(); return; }
