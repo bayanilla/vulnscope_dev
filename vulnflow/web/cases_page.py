@@ -394,7 +394,8 @@ def _close_card(req, case: dict) -> str:
         f'<option value="{k}">{html.escape(v)}</option>' for k, v in cases.OUTCOMES.items())
     return (f'<section class="card" id="close"><h2>Close the case</h2>'
             f'<form method="post" action="/cases/{case_id}/close"><input type="hidden" name="csrf" value="{app.csrf}">'
-            f'<label class="f" for="outcome">Outcome</label><select id="outcome" name="outcome" required>{options}</select>'
+            + (f'<p class="alert">{n} task{"s" if n != 1 else ""} still open</p>' if (n := len(cases.open_tasks(case))) else "")
+            + f'<label class="f" for="outcome">Outcome</label><select id="outcome" name="outcome" required>{options}</select>'
             f'<label class="f" for="summary">Summary</label>'
             f'<textarea id="summary" name="summary" rows="3" maxlength="{cases.DESCRIPTION_MAX}" '
             'placeholder="What was found and what was done about it"></textarea>'

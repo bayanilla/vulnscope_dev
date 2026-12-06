@@ -9,6 +9,7 @@ from ..cases import CASE_ID
 from ..runname import RUN_ID
 from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
 from . import pins_page  # noqa: F401  (registers the Leads and Incident timeline cards)
+from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, tasks_card, upload
 
 
 def _table(rows):
@@ -38,6 +39,9 @@ POST = _table([
     (rf"/cases/({CASE_ID})/unpin", cases_page.unpin),
     (rf"/cases/({CASE_ID})/close", cases_page.close),
     (rf"/cases/({CASE_ID})/reopen", cases_page.reopen),
+    (rf"/cases/({CASE_ID})/tasks", tasks_card.add),
+    (rf"/cases/({CASE_ID})/tasks/status", tasks_card.status),
+    (rf"/cases/({CASE_ID})/tasks/edit", tasks_card.edit),
     (r"/analyze-folder", upload.analyze_folder),
     (r"/folder-kind", upload.folder_kind),
     (r"/browse", folders.browse),

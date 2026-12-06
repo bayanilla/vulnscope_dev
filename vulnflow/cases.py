@@ -479,3 +479,106 @@ def reopen(data_dir: str, case_id: str):
         c.setdefault("phase_times", {}).pop("closed", None)
     update(data_dir, case_id, change)
     log(data_dir, case_id, "Reopened")
+
+
+# -- tasks ------------------------------------------------------------------------------------
+# Remediation tasks: case["tasks"], each {id, text, owner, due, status, created, done_at, by}.
+TASK_STATUSES = {"open": "Open", "done": "Done", "dropped": "Dropped"}
+TASK_MAX = 300
+
+
+def tasks(case: dict) -> list[dict]:
+    """The case's tasks, in the order they were added."""
+    return [t for t in case.get("tasks") or [] if isinstance(t, dict) and t.get("id")]
+
+
+def open_tasks(case: dict) -> list[dict]:
+    return [t for t in tasks(case) if t.get("status", "open") == "open"]
+
+
+def task_overdue(task: dict, today: str = "") -> bool:
+    """An open task whose due date has passed (``today`` as YYYY-MM-DD, default this computer's date)."""
+    today = today or datetime.now().date().isoformat()
+    return task.get("status", "open") == "open" and bool(task.get("due")) and task["due"] < today
+
+
+def _due(due) -> str:
+    due = _line(due, 10)
+    if due:
+        try:
+            datetime.strptime(due, "%Y-%m-%d")
+        except ValueError:
+            raise CaseError("Due date: use a date such as 2026-11-30.") from None
+    return due
+
+
+def _task_change(data_dir: str, case_id: str, task_id: str, edit) -> dict:
+    """Apply ``edit(task)`` to one task of an open case; returns a copy of the task as it was."""
+    found: list[dict] = []
+
+    def change(c):
+        if c.get("status") == "closed":
+            raise CaseError("This case is closed.")
+        task = next((t for t in tasks(c) if t["id"] == task_id), None)
+        if task is None:
+            raise CaseError("No such task.")
+        found.append(dict(task))
+        edit(task)
+    update(data_dir, case_id, change)
+    return found[0]
+
+
+def add_task(data_dir: str, case_id: str, text: str, owner: str = "", due: str = "", by: str = "") -> dict:
+    """Add an open remediation task (an action, who does it, by when); ids are T1, T2, ..."""
+    text, owner, due = _line(text, TASK_MAX), _line(owner, SHORT_MAX), _due(due)
+    if not text:
+        raise CaseError("Say what needs doing.")
+    made: list[dict] = []
+
+    def change(c):
+        if c.get("status") == "closed":
+            raise CaseError("This case is closed.")
+        have = c.setdefault("tasks", [])
+        n = max((int(m.group(1)) for t in have if (m := re.fullmatch(r"T(\d+)", str(t.get("id"))))), default=0)
+        task = {"id": f"T{n + 1}", "text": text, "owner": owner, "due": due, "status": "open",
+                "created": now(), "done_at": None, "by": _line(by, SHORT_MAX)}
+        have.append(task)
+        made.append(task)
+    update(data_dir, case_id, change)
+    task = made[0]
+    extra = "".join(f", {k} {v}" for k, v in (("owner", owner), ("due", due)) if v)
+    log(data_dir, case_id, f"Task {task['id']} added: {text}{extra}", by=by)
+    return task
+
+
+def set_task_status(data_dir: str, case_id: str, task_id: str, status: str, by: str = ""):
+    """Mark a task open, done or dropped."""
+    if status not in TASK_STATUSES:
+        raise CaseError("Not a task status.")
+
+    def edit(t):
+        t["status"] = status
+        t["done_at"] = now() if status == "done" else None
+    before = _task_change(data_dir, case_id, task_id, edit)
+    if before.get("status", "open") != status:
+        verb = {"open": "reopened", "done": "done", "dropped": "dropped"}[status]
+        log(data_dir, case_id, f"Task {task_id} {verb}: {before.get('text', '')}", by=by)
+
+
+def edit_task(data_dir: str, case_id: str, task_id: str, text: str | None = None, owner: str | None = None,
+              due: str | None = None, by: str = ""):
+    """Change a task's action, owner or due date (None leaves a field as it is)."""
+    new: dict[str, str] = {}
+    if text is not None:
+        new["text"] = _line(text, TASK_MAX)
+        if not new["text"]:
+            raise CaseError("Say what needs doing.")
+    if owner is not None:
+        new["owner"] = _line(owner, SHORT_MAX)
+    if due is not None:
+        new["due"] = _due(due)
+    before = _task_change(data_dir, case_id, task_id, lambda t: t.update(new))
+    changed = [k for k, v in new.items() if (before.get(k) or "") != v]
+    if changed:
+        log(data_dir, case_id, f"Task {task_id} edited ({', '.join(changed)}): {new.get('text', before.get('text', ''))}",
+            by=by)
