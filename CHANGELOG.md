@@ -6,6 +6,9 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **Remediation tasks.** From Triage on, a case's Tasks card lists what is left to fix (action,
+  owner, due date; overdue ones highlighted), with done ones folded away and fixes suggested from the
+  latest analysis for pinned hosts and top leads. Closing warns while tasks are still open.
 - **AWS CloudTrail.** CloudTrail files (S3 delivery `.json.gz`, JSON, JSON lines, the console CSV)
   are read into their own table. Built-in rules flag risky calls (failed or no-MFA sign-ins, root use,
   new keys and users, admin policies, opened firewall rules, logging turned off, secrets read from
