@@ -6,6 +6,46 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **Leads and incident timeline.** A case's **Leads** card lists what is pinned besides hosts (outside
+  addresses, domains, URLs, file hashes, CVEs, cloud identities, alerts, events) with its reason, the analysis
+  it came from and who pinned it, and a form to pin one by hand, with an optional time. The **Incident
+  timeline** card puts pins that have a time and the case's key times in order, oldest first.
+- **Remediation tasks.** From Triage on, a case's Tasks card lists what is left to fix (action,
+  owner, due date; overdue ones highlighted), with done ones folded away and fixes suggested from the
+  latest analysis for pinned hosts and top leads. Closing warns while tasks are still open.
+- **Key times and evidence on the case page.** A Key times card under the phases shows first
+  malicious activity, detected, contained and eradicated, with dwell time and time to contain; edit
+  them in place, or take the earliest pinned event as first activity. An Evidence card lists every
+  file the case's analyses read with its size and SHA-256, warns about files changed since an
+  earlier analysis or unreadable, and downloads the manifests as JSON. Sites folders and reopened
+  report folders are now hashed too.
+- **Incident report.** From Remediation on, a case's Incident report card links its report (summary, key
+  times and durations, scope and hosts, incident timeline, indicators and ATT&CK techniques, tasks,
+  evidence hashes, analyses and activity log) as HTML or Markdown, its indicators as CSV or a STIX 2.1
+  bundle, and its evidence manifest as CSV. It is a draft until the case is closed; closing saves the
+  final versions in the case folder (`cases/<id>/report/`).
+- **MITRE ATT&CK tags.** Each finding and host in `results.json` lists the ATT&CK techniques its
+  exposure and leads point to (`techniques`), and the run adds an `attack` summary (technique, name,
+  hosts, count) that includes CloudTrail's flagged calls. The technical report adds an **ATT&CK
+  techniques seen** table, and a case page an **ATT&CK** card linking each technique to
+  attack.mitre.org. Tags never change scores or priorities. See [METHODS.md](METHODS.md).
+- **Pin to case from the Explorer.** Opened through VulnScope for an analysis of an open
+  investigation, the Explorer offers **Pin to case** on a host's panel, on an Investigate entity
+  (host, outside address, IOC domain, source article, CVE, IPS alert, AWS identity or key, flagged
+  call) and on an alert, IOC lookup or flagged AWS call clicked in the Timeline (pinned with its time).
+  The pin keeps its kind, the analysis it came from and who pinned it. Opened from disk, or as a
+  reopened report, the Explorer has no pin controls.
+- **Metrics.** A new **Metrics** tab (`/metrics`) shows cases opened and closed, the open backlog,
+  median time to triage, to close (MTTR), to contain and dwell time, the benign rate and, where SLA
+  targets are set, cases over SLA. Bars show opened against closed per week, the backlog by age,
+  time to close by severity, outcomes, cases by network and open load per assignee. Choose the last
+  7, 30 or 90 days or all time, and filter by network and severity; `/metrics.json` gives the same figures.
+- **Observables across cases.** A new **Observables** page lists every IOC match, host with
+  indicators, P1 or P2 CVE and pin from all investigations, with the cases each appears in, first and
+  last seen and a count; values in 2 or more cases are marked recurring. Search, filter by type, sort by
+  cases or last seen, or get it all from `/observables.json`. A **watchlist** of indicators
+  (`observables/watchlist.csv`, the IOC list format) is kept there, and every new case analysis also
+  looks for it. A case page shows **Related cases** that share observables with it.
 - **AWS CloudTrail.** CloudTrail files (S3 delivery `.json.gz`, JSON, JSON lines, the console CSV)
   are read into their own table. Built-in rules flag risky calls (failed or no-MFA sign-ins, root use,
   new keys and users, admin policies, opened firewall rules, logging turned off, secrets read from
@@ -30,6 +70,13 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
   analysis; earlier ones stay. A failed analysis keeps the case and says what went wrong. The old
   form is still there as **Analyze files** (`/analyze`) for work that doesn't need a case. Cases are
   plain files under `<data folder>/cases/`; runs are unchanged. See [API.md](API.md).
+- **Queue, assignment and SLA clocks.** A **Team** page (`/team`, linked from the investigations
+  list and settings) keeps the analysts' names, lets each browser say who is using it (an honor
+  system, not a sign-in) and sets SLA targets per severity: time to Triage and time to contain
+  (defaults Critical 1h/24h, High 4h/72h, Medium 24h/168h, Low 72h/720h). Cases can be assigned
+  from their page or the New investigation form, logged with who did it. The investigations list
+  adds Assignee and SLA columns, an **Over SLA** tile, My cases and Unassigned views and a sort
+  (updated, severity, oldest, SLA soonest); the case header shows the assignee and the running clock.
 
 - **Microsoft Defender for Endpoint network events.** `DeviceNetworkEvents` and `DeviceNetworkInfo`
   exports are read as their own format (`mde`): CSV from the Defender portal or Microsoft Sentinel,

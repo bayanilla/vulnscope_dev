@@ -10,7 +10,7 @@ import re
 import threading
 from datetime import datetime
 
-from .. import cases
+from .. import cases, sla
 from ..runname import RUN_ID
 from . import jobs, upload
 from .pages import NAV_CSS, error_html, nav, page
@@ -69,8 +69,48 @@ table.leads form{display:inline}button.link{background:none;border:0;padding:0;m
 .tag.hot{color:#f59e0b;border-color:#f59e0b}
 .card select{padding:6px 8px;font:inherit;min-height:36px;width:100%;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:var(--radius)}
 .card label.f{display:block;font-weight:600;margin:8px 0 4px}
+.sla-over{color:#c0392b;font-weight:600}.sla-met,.sla-missed{color:var(--muted)}
+.tile.over b{color:#c0392b}
 table.src{display:table;width:100%;border-collapse:collapse;margin:0;font-size:.9rem}table.src td,table.src th{border:0;border-top:1px solid var(--line);padding:7px 8px;text-align:left}
 """
+
+# Cards on a case page beyond the built-in ones. Each feature module registers its own with
+# ``card(slot, order)``: a function ``(req, case) -> str`` (empty string for nothing). Slots: "top"
+# (under the stepper, full width), "main" (main column, after Start here) and "aside" (right
+# column, before Add a note). Lower ``order`` comes first; built-in cards sit at order 50.
+CARDS: dict[str, list[tuple[int, object]]] = {"top": [], "main": [], "aside": []}
+
+
+def card(slot: str, order: int = 100):
+    """Decorator: show ``fn(req, case)`` in ``slot`` of every case page."""
+    def register(fn):
+        CARDS[slot].append((order, fn))
+        CARDS[slot].sort(key=lambda t: t[0])
+        return fn
+    return register
+
+
+def analyst(req) -> str:
+    """The name of the analyst using this browser, stamped on what they do to a case ("by").
+    Empty until the queue feature sets it (see ANALYST)."""
+    return ANALYST(req) if ANALYST else ""
+
+
+ANALYST = None                                     # set to a function (req) -> str by the assignment feature
+
+
+def _cards(req, case: dict, slot: str, before: int | None = None, after: int | None = None) -> str:
+    out = []
+    for order, fn in CARDS[slot]:
+        if (before is not None and order >= before) or (after is not None and order < after):
+            continue
+        try:
+            out.append(fn(req, case) or "")       # type: ignore[operator]
+        except Exception:                          # one broken card never takes the case page down
+            import traceback
+            traceback.print_exc()
+    return "".join(out)
+
 
 STAGES = [("queued", "Queued"), ("read", "Read and normalize"), ("correlate", "Correlate"), ("report", "Build reports and Explorer")]
 STATUS_SCRIPT = """<script>(function(){const url=location.pathname.replace(/\\/?$/,"/")+"status";
@@ -127,6 +167,44 @@ def _job_html(case: dict) -> str:
             + '<p class="hint">You can leave this page: the case moves to Triage when the analysis is done.</p>')
 
 SHOW = {"active": "Not closed", "attention": "Needs attention", "closed": "Closed", "all": "All"}
+VIEWS = {"everyone": "Everyone's cases", "mine": "My cases", "unassigned": "Unassigned"}
+SORTS = {"updated": "Recently updated", "severity": "Severity", "oldest": "Oldest first", "sla": "SLA soonest"}
+
+
+def _sla_meta(st: dict) -> tuple[str, str]:
+    """The running SLA clock for a case header: ("Triage SLA: 3h 10m left", kind)."""
+    text, kind = sla.summary(st)
+    if text and st.get("current"):
+        return f'{sla.clock_label(st["current"])} SLA: {text}', kind
+    return (f"SLA {text}", kind) if text else ("", "")
+
+
+def _choice(req, name: str, allowed: dict) -> str:
+    got = req.query.get(name, [""])[0]
+    return got if got in allowed else next(iter(allowed))
+
+
+def _sla_cell(st: dict) -> str:
+    """The SLA column: the running clock, "over by ..." emphasized, or met / missed."""
+    text, kind = sla.summary(st)
+    if not text:
+        return ""
+    clock = f'<div class="hint">{sla.clock_label(st["current"])}</div>' if st.get("current") else ""
+    return f'<span class="sla-{kind}">{html.escape(text)}</span>{clock}'
+
+
+def _sorted(rows: list[dict], sort: str, clocks: dict) -> list[dict]:
+    if sort == "severity":
+        rank = {s: n for n, s in enumerate(reversed(cases.SEVERITIES))}
+        return sorted(rows, key=lambda c: rank.get(c.get("severity", ""), len(rank)))
+    if sort == "oldest":
+        return sorted(rows, key=lambda c: (c.get("opened") or "", c["id"]))
+    if sort == "sla":
+        def left(c):
+            st = clocks[c["id"]]
+            return st[st["current"]]["remaining"] if st.get("current") else float("inf")
+        return sorted(rows, key=left)
+    return rows
 
 
 def _when(stamp: str | None) -> str:
@@ -166,26 +244,42 @@ def home(req):
     q = (req.query.get("q", [""])[0] or "").strip()
     show = req.query.get("show", ["active"])[0]
     show = show if show in SHOW else "active"
+    who, sort, me = _choice(req, "view", VIEWS), _choice(req, "sort", SORTS), analyst(req)
+    goals, at = sla.targets(data_dir), datetime.now()
+    clocks = {c["id"]: sla.status(c, goals, at) for c in everything}
     rows = [c for c in everything
             if (show == "all" or (show == "active" and c.get("status") != "closed") or c.get("status") == show)
-            and (not q or q.lower() in " ".join(str(c.get(k, "")) for k in ("id", "title", "network", "ticket", "owner")).lower())]
+            and (who == "everyone" or (who == "mine" and me and c.get("assignee") == me)
+                 or (who == "unassigned" and not c.get("assignee")))
+            and (not q or q.lower() in " ".join(str(c.get(k, "")) for k in ("id", "title", "network", "ticket", "owner", "assignee")).lower())]
+    rows = _sorted(rows, sort, clocks)
     counts = {k: sum(1 for c in everything if c.get("status") == k) for k in cases.STATUSES}
     tiles = "".join(f'<div class="tile"><b>{counts[k]}</b><span>{label}</span></div>' for k, label in cases.STATUSES.items())
-    options = "".join(f'<option value="{k}"{" selected" if k == show else ""}>{v}</option>' for k, v in SHOW.items())
+    over = sum(1 for c in everything if c.get("status") != "closed" and clocks[c["id"]]["over"])
+    tiles += (f'<a class="tile{" over" if over else ""}" href="/?sort=sla" style="color:inherit;text-decoration:none">'
+              f'<b>{over}</b><span>Over SLA</span></a>')
+    select = lambda name, label, chosen, items: (
+        f'<select name="{name}" aria-label="{label}">'
+        + "".join(f'<option value="{k}"{" selected" if k == chosen else ""}>{v}</option>' for k, v in items.items())
+        + "</select>")
     filters = (f'<form class="filters" method="get" action="/" role="search">'
-               f'<input type="search" id="q" name="q" value="{html.escape(q)}" placeholder="Search title, case ID, network, ticket or owner" aria-label="Search investigations">'
-               f'<select name="show" aria-label="Which investigations">{options}</select>'
-               f'<button type="submit" class="btn secondary">Show</button></form>')
+               f'<input type="search" id="q" name="q" value="{html.escape(q)}" placeholder="Search title, case ID, network, ticket, owner or assignee" aria-label="Search investigations">'
+               + select("show", "Which investigations", show, SHOW) + select("view", "Whose investigations", who, VIEWS)
+               + select("sort", "Sort by", sort, SORTS)
+               + '<button type="submit" class="btn secondary">Show</button></form>')
+    if who == "mine" and not me:
+        filters += '<p class="hint">My cases needs to know who you are: choose your name on the <a href="/team">Team</a> page.</p>'
     if rows:
         body_rows = "".join(
             f'<tr><td class="cid">{c["id"]}</td>'
             f'<td><a href="/cases/{c["id"]}/"><b>{html.escape(c.get("title", ""))}</b></a></td>'
             f'<td>{_minibar(c.get("phase", "intake"))}</td><td>{_pill(c.get("status", "open"))}</td>'
-            f'<td>{html.escape(c.get("severity", ""))}</td><td>{html.escape(c.get("network", ""))}</td>'
+            f'<td>{html.escape(c.get("severity", ""))}</td><td>{html.escape(c.get("assignee") or "")}</td>'
+            f'<td>{_sla_cell(clocks[c["id"]])}</td><td>{html.escape(c.get("network", ""))}</td>'
             f'<td>{len(c.get("analyses") or [])}</td><td class="hint">{_when(c.get("updated"))}</td></tr>'
             for c in rows)
         table = ('<div class="tablewrap"><table class="cases"><thead><tr><th>Case</th><th>Title</th><th>Phase</th>'
-                 '<th>Status</th><th>Severity</th><th>Network</th><th>Analyses</th><th>Updated</th></tr></thead>'
+                 '<th>Status</th><th>Severity</th><th>Assignee</th><th>SLA</th><th>Network</th><th>Analyses</th><th>Updated</th></tr></thead>'
                  f'<tbody>{body_rows}</tbody></table></div>')
     elif everything:
         table = '<p class="empty">No investigations match. <a href="/?show=all">Show all</a></p>'
@@ -202,7 +296,8 @@ def home(req):
             '<div class="btnrow"><a class="btn" href="/cases/new">New investigation</a></div></div>'
             f'<div class="tiles">{tiles}</div>{filters if everything else ""}{table}{unfiled}'
             '<p class="hint"><a href="/analyze">Analyze files without a case</a> · <a href="/settings">Security Assistant settings</a>'
-            ' · <a href="/branding">Branding</a></p>')
+            ' · <a href="/branding">Branding</a> · <a href="/team">Team and SLA targets</a>'
+            + (f' · You are {html.escape(me)}' if me else "") + '</p>')
     req.send(200, page("Investigations", body))
 
 
@@ -297,7 +392,7 @@ def _pin_form(app, case_id: str, host: str, why: str, unpin: bool = False) -> st
 def _leads_card(req, case: dict) -> str:
     """Start here: the top hosts of the latest analysis, each with Explorer links and a pin."""
     app, case_id = req.app, case["id"]
-    pinned = {p.get("host"): p for p in case.get("pins") or []}
+    pinned = {p.get("host"): p for p in case.get("pins") or [] if (p.get("kind") or "host") == "host"}
     latest = next((r for r in reversed(case.get("analyses") or []) if os.path.isdir(app.run_out(r))), None)
     rows = []
     top = leads(app.run_out(latest)) if latest else []
@@ -312,6 +407,8 @@ def _leads_card(req, case: dict) -> str:
                 f'<a href="/runs/{latest}/explorer.html#investigate={q}" target="_blank" rel="noopener">Investigate</a>')
 
     for p in case.get("pins") or []:
+        if (p.get("kind") or "host") != "host":
+            continue                               # other kinds have their own card
         host = p.get("host", "")
         rows.append(f'<tr><td><b>{html.escape(host)}</b> <span class="tag hot">Pinned</span>'
                     f'<div class="hint">{html.escape(p.get("why") or "")}</div></td><td>{links(host)}</td>'
@@ -354,7 +451,8 @@ def _close_card(req, case: dict) -> str:
         f'<option value="{k}">{html.escape(v)}</option>' for k, v in cases.OUTCOMES.items())
     return (f'<section class="card" id="close"><h2>Close the case</h2>'
             f'<form method="post" action="/cases/{case_id}/close"><input type="hidden" name="csrf" value="{app.csrf}">'
-            f'<label class="f" for="outcome">Outcome</label><select id="outcome" name="outcome" required>{options}</select>'
+            + (f'<p class="alert">{n} task{"s" if n != 1 else ""} still open</p>' if (n := len(cases.open_tasks(case))) else "")
+            + f'<label class="f" for="outcome">Outcome</label><select id="outcome" name="outcome" required>{options}</select>'
             f'<label class="f" for="summary">Summary</label>'
             f'<textarea id="summary" name="summary" rows="3" maxlength="{cases.DESCRIPTION_MAX}" '
             'placeholder="What was found and what was done about it"></textarea>'
@@ -377,7 +475,11 @@ def view(req, case_id: str, error: str = ""):
     for key, label in (("network", ""), ("owner", "Owner: "), ("ticket", "Ref: ")):
         if case.get(key):
             meta.append(f"{label}{html.escape(case[key])}")
+    meta.append(f'Assigned: {html.escape(case["assignee"])}' if case.get("assignee") else "Unassigned")
     meta.append(f'Opened {_when(case.get("opened"))}')
+    clock, kind = _sla_meta(sla.status(case, sla.targets(app.data_dir)))
+    if clock:
+        meta.append(f'<span class="sla-{kind}">{html.escape(clock)}</span>')
     running = _job_running(app.data_dir, case)
     if not running:
         case = cases.load(app.data_dir, case_id) or case
@@ -396,7 +498,8 @@ def view(req, case_id: str, error: str = ""):
                        f'<button type="submit" class="btn">Move to {cases.phase_label(nxt)}</button></form>')
     timeline = "".join(
         f'<li class="{html.escape(e.get("kind", "event"))}"><time datetime="{html.escape(e.get("at", ""))}">'
-        f'{_when(e.get("at"))}</time><span>{html.escape(e["text"])}</span></li>' for e in events)
+        f'{_when(e.get("at"))}</time><span>{(html.escape(e["by"]) + ": ") if e.get("by") else ""}{html.escape(e["text"])}</span></li>'
+        for e in events)
     about = "".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>"
                     for p in (case.get("description") or "").split("\n\n") if p.strip())
     body = (f'<style>{CSS}</style>{nav()}'
@@ -405,14 +508,17 @@ def view(req, case_id: str, error: str = ""):
             f'<div class="meta"><span class="cid">{case_id}</span>{"<span>·</span>".join(f"<span>{m}</span>" for m in meta)}</div></div>'
             f'<div class="btnrow">{"".join(actions)}</div></div>'
             f'<ol class="stepper" aria-label="Phase">{steps}</ol>{error_html(error)}{alert}'
+            + _cards(req, case, "top") +
             '<div class="cols"><div class="main">'
             + (f'<section class="card"><h2>Analysis running</h2><div id="job" aria-live="polite">{_job_html(case)}</div></section>'
                if running else "")
             + ("" if running else _leads_card(req, case))
+            + _cards(req, case, "main", before=50)
             + f'<section class="card"><h2>Analyses</h2>{_analyses(req, case)}</section>'
             + (f'<section class="card"><h2>What happened and what is in scope</h2>{about}</section>' if about else "")
+            + _cards(req, case, "main", after=50)
             + f'<section class="card"><h2>Timeline</h2><ul class="plain timeline">{timeline}</ul></section>'
-            + '</div><aside>' + ("" if running else _close_card(req, case)) +
+            + '</div><aside>' + ("" if running else _close_card(req, case)) + _cards(req, case, "aside") +
             f'<section class="card"><h2><label for="note">Add a note</label></h2>'
             f'<form method="post" action="/cases/{case_id}/notes"><input type="hidden" name="csrf" value="{app.csrf}">'
             f'<textarea id="note" name="note" rows="3" maxlength="{cases.NOTE_MAX}" placeholder="What you found, decided or still need to check"></textarea>'
@@ -453,7 +559,7 @@ def note(req, case_id: str):
     if form is None:
         return
     try:
-        cases.add_note(req.app.data_dir, case_id, form.get("note", ""))
+        cases.add_note(req.app.data_dir, case_id, form.get("note", ""), analyst(req))
     except cases.CaseError as exc:
         return view(req, case_id, str(exc))
     req.redirect(f"/cases/{case_id}/")
@@ -484,17 +590,28 @@ def _act(req, case_id: str, do):
 
 def pin(req, case_id: str):
     """POST /cases/<id>/pin: keep a host on the case as a lead."""
-    _act(req, case_id, lambda f: cases.pin(req.app.data_dir, case_id, f.get("host", ""), f.get("why", "")))
+    _act(req, case_id, lambda f: cases.pin(req.app.data_dir, case_id, f.get("value") or f.get("host", ""),
+                                           f.get("why", ""), f.get("kind") or "host", f.get("when", ""),
+                                           f.get("source", ""), by=analyst(req)))
 
 
 def unpin(req, case_id: str):
     """POST /cases/<id>/unpin."""
-    _act(req, case_id, lambda f: cases.unpin(req.app.data_dir, case_id, f.get("host", "")))
+    _act(req, case_id, lambda f: cases.unpin(req.app.data_dir, case_id, f.get("value") or f.get("host", ""),
+                                             f.get("kind") or "host", by=analyst(req)))
 
 
 def close(req, case_id: str):
     """POST /cases/<id>/close: outcome and summary; the case goes to Report & close."""
-    _act(req, case_id, lambda f: cases.close(req.app.data_dir, case_id, f.get("outcome", ""), f.get("summary", "")))
+    def do(f):
+        cases.close(req.app.data_dir, case_id, f.get("outcome", ""), f.get("summary", ""))
+        from ..case_report import save_final
+        try:
+            save_final(req.app.data_dir, case_id)     # the final incident report, kept with the case
+        except OSError:
+            import traceback
+            traceback.print_exc()                     # the case is closed; the report is still served live
+    _act(req, case_id, do)
 
 
 def reopen(req, case_id: str):

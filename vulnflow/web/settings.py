@@ -31,7 +31,7 @@ server stops.</p>
 <label><input type="checkbox" name="redact" value="1"{redact}> Replace IPs and hostnames with tokens before sending</label>
 <button type="submit" name="action" value="save">Save</button>
 <button type="submit" name="action" value="clear" class="secondary">Use the built-in assistant and forget key</button>
-</form><p><a href="{next}">Back</a></p>"""
+</form><p><a href="/team">Team, assignment and SLA targets</a></p><p><a href="{next}">Back</a></p>"""
 
 
 def _next(nxt: str) -> str:

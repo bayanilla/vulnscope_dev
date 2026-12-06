@@ -5,6 +5,7 @@ needed::
 
     <data_dir>/cases/<case id>/case.json        title, details, phase, status, analyses, evidence
     <data_dir>/cases/<case id>/timeline.jsonl   append-only: what happened and when, notes included
+    <data_dir>/cases/<case id>/evidence/<run id>.json   SHA-256, size and time of every file an analysis read
 
 Each analysis stays an ordinary run (``<data_dir>/<run id>/``); the case only lists its id. A case
 moves through five phases: Intake and Analysis follow the analyses, Triage, Remediation and
@@ -13,6 +14,7 @@ from the phase.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -29,6 +31,13 @@ SEVERITIES = ["Low", "Medium", "High", "Critical"]
 OUTCOMES = {"remediated": "Confirmed, remediated", "accepted": "Confirmed, risk accepted",
             "benign": "Benign or expected activity", "inconclusive": "Inconclusive"}
 TITLE_MAX, SHORT_MAX, DESCRIPTION_MAX, NOTE_MAX = 100, 60, 2000, 4000
+# Key incident times, set by the analyst (ISO times): they give dwell time, time to detect and to contain.
+KEY_TIMES = [("first_activity", "First malicious activity"), ("detected", "Detected"),
+             ("contained", "Contained"), ("eradicated", "Eradicated")]
+# What can be pinned to a case as a lead. "host" pins keep their old shape ({"host": ...}) as well.
+PIN_KINDS = {"host": "Host", "ip": "Outside address", "domain": "Domain", "url": "URL", "hash": "File hash",
+             "cve": "CVE", "identity": "Cloud identity", "alert": "Alert", "event": "Event"}
+EVIDENCE = "evidence"              # per-analysis hash manifests inside the case folder
 
 _lock = threading.Lock()           # one writer at a time: the server answers requests in threads
 
@@ -99,10 +108,17 @@ def create(data_dir: str, details: dict, when: datetime | None = None) -> dict:
         stamp = (when or datetime.now()).isoformat(timespec="seconds")
         case = {"id": case_id, **details, "phase": "intake", "status": "open", "opened": stamp,
                 "updated": stamp, "closed": None, "outcome": None, "summary": "",
-                "analyses": [], "comparisons": [], "sources": []}
+                "analyses": [], "comparisons": [], "sources": [], "phase_times": {"intake": stamp},
+                "times": {}}
         _write(os.path.join(base, case_id, "case.json"), case)
     log(data_dir, case_id, "Case created")
     return case
+
+
+def _enter(c: dict, phase: str):
+    """Set the case's phase and, the first time it reaches that phase, when (``phase_times``)."""
+    c["phase"] = phase
+    c.setdefault("phase_times", {}).setdefault(phase, now())
 
 
 def load(data_dir: str, case_id: str) -> dict | None:
@@ -136,9 +152,11 @@ def all_cases(data_dir: str) -> list[dict]:
     return sorted(found, key=lambda c: (c.get("updated") or "", c["id"]), reverse=True)
 
 
-def log(data_dir: str, case_id: str, text: str, kind: str = "event"):
-    """Add a line to the case's timeline (kind "event" or "note")."""
+def log(data_dir: str, case_id: str, text: str, kind: str = "event", by: str = ""):
+    """Add a line to the case's timeline (kind "event" or "note"), with who did it when known."""
     entry = {"at": now(), "kind": kind, "text": text}
+    if by:
+        entry["by"] = _line(by, SHORT_MAX)
     with _lock, open(os.path.join(case_dir(data_dir, case_id), "timeline.jsonl"), "a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")
 
@@ -160,12 +178,12 @@ def timeline(data_dir: str, case_id: str) -> list[dict]:
     return out[::-1]
 
 
-def add_note(data_dir: str, case_id: str, text: str):
+def add_note(data_dir: str, case_id: str, text: str, by: str = ""):
     text = _text(text, NOTE_MAX)
     if not text:
         raise CaseError("The note is empty.")
     update(data_dir, case_id, lambda c: None)
-    log(data_dir, case_id, text, "note")
+    log(data_dir, case_id, text, "note", by)
 
 
 def phase_label(key: str) -> str:
@@ -185,7 +203,7 @@ def set_phase(data_dir: str, case_id: str, phase: str):
     def change(c):
         if c.get("status") == "closed":
             raise CaseError("This case is closed.")
-        c["phase"] = phase
+        _enter(c, phase)
     update(data_dir, case_id, change)
     log(data_dir, case_id, f"Moved to {phase_label(phase)}")
 
@@ -200,7 +218,7 @@ def start_analysis(data_dir: str, case_id: str, source: dict, what: str):
         if source and source not in c["sources"]:
             c["sources"].append(source)
         if c["phase"] in ("intake", "analysis"):
-            c["phase"] = "analysis"
+            _enter(c, "analysis")
         c["status"] = "processing"
     update(data_dir, case_id, change)
     log(data_dir, case_id, what)
@@ -213,7 +231,7 @@ def finish_analysis(data_dir: str, case_id: str, run_ids: list[str], comparison:
         if comparison and comparison not in c["comparisons"]:
             c["comparisons"].append(comparison)
         if c["phase"] in ("intake", "analysis"):
-            c["phase"] = "triage"
+            _enter(c, "triage")
         c["status"] = "open"
     update(data_dir, case_id, change)
     n = len(load(data_dir, case_id)["analyses"])
@@ -252,34 +270,189 @@ def unfiled_runs(data_dir: str, run_ids: list[str]) -> list[str]:
 
 
 # -- leads, closing ---------------------------------------------------------------------------
-def pin(data_dir: str, case_id: str, host: str, why: str = ""):
-    """Keep a host on the case as a lead (shown on its page until unpinned)."""
-    host = _line(host, 100)
-    if not host:
+def pin_key(p: dict) -> tuple[str, str]:
+    """A pin's kind and value; pins written before typed pins hold only ``host``."""
+    kind = p.get("kind") or "host"
+    return kind, str(p.get("value") or p.get("host") or "")
+
+
+def pin(data_dir: str, case_id: str, value: str, why: str = "", kind: str = "host", when: str = "",
+        source: str = "", by: str = ""):
+    """Keep a lead on the case (shown on its page until unpinned): a host, an outside address, an
+    indicator, an identity or one event. ``when`` is the time the thing happened (events and alerts),
+    which puts it on the incident timeline; ``source`` the analysis (run id) it came from."""
+    value = _line(value, 300)
+    if not value:
         raise CaseError("Nothing to pin.")
+    if kind not in PIN_KINDS:
+        raise CaseError("Not something that can be pinned.")
+    when = _line(when, 40)
+    if when:
+        try:
+            datetime.fromisoformat(when.replace("Z", "+00:00"))
+        except ValueError:
+            raise CaseError("The time of a pinned event must be an ISO date and time.") from None
     added = []
 
     def change(c):
         pins = c.setdefault("pins", [])
-        if not any(p.get("host") == host for p in pins):
-            pins.append({"host": host, "why": _line(why, 300), "at": now()})
-            added.append(host)
+        if not any(pin_key(p) == (kind, value) for p in pins):
+            entry = {"kind": kind, "value": value, "why": _line(why, 300), "at": now()}
+            if kind == "host":
+                entry["host"] = value
+            if when:
+                entry["when"] = when
+            if source:
+                entry["source"] = _line(source, 120)
+            if by:
+                entry["by"] = _line(by, SHORT_MAX)
+            pins.append(entry)
+            added.append(value)
     update(data_dir, case_id, change)
     if added:
-        log(data_dir, case_id, f"Pinned {host} as a lead")
+        label = PIN_KINDS[kind].lower()
+        log(data_dir, case_id, f"Pinned {value} as a lead" if kind == "host" else f"Pinned {label} {value}", by=by)
 
 
-def unpin(data_dir: str, case_id: str, host: str):
+def unpin(data_dir: str, case_id: str, value: str, kind: str = "host", by: str = ""):
     removed = []
 
     def change(c):
         before = len(c.get("pins") or [])
-        c["pins"] = [p for p in c.get("pins") or [] if p.get("host") != host]
+        c["pins"] = [p for p in c.get("pins") or [] if pin_key(p) != (kind, value)]
         if len(c["pins"]) != before:
-            removed.append(host)
+            removed.append(value)
     update(data_dir, case_id, change)
     if removed:
-        log(data_dir, case_id, f"Unpinned {host}")
+        log(data_dir, case_id, f"Unpinned {value}", by=by)
+
+
+def set_times(data_dir: str, case_id: str, values: dict, by: str = ""):
+    """Set or clear the key incident times (``KEY_TIMES``); each an ISO date and time or empty."""
+    clean_times: dict[str, str] = {}
+    for key, label in KEY_TIMES:
+        if key not in values:
+            continue
+        v = _line(values.get(key), 40)
+        if v:
+            try:
+                datetime.fromisoformat(v.replace("Z", "+00:00"))
+            except ValueError:
+                raise CaseError(f"{label}: use a date and time such as 2026-10-16T03:12.") from None
+        clean_times[key] = v
+    changed = []
+
+    def change(c):
+        times = c.setdefault("times", {})
+        for key, v in clean_times.items():
+            if (times.get(key) or "") != v:
+                changed.append(key)
+                if v:
+                    times[key] = v
+                else:
+                    times.pop(key, None)
+    update(data_dir, case_id, change)
+    labels = dict(KEY_TIMES)
+    for key in changed:
+        v = clean_times[key]
+        log(data_dir, case_id, f"{labels[key]} time set to {v}" if v else f"{labels[key]} time cleared", by=by)
+
+
+def _parse(stamp: str | None) -> datetime | None:
+    try:
+        t = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t.replace(tzinfo=None) if t.tzinfo is None else t.astimezone().replace(tzinfo=None)
+
+
+def durations(case: dict) -> dict[str, float]:
+    """Seconds between the case's times, where both ends are known: dwell (first activity to
+    detected), to_triage (opened to Triage), to_contain (detected to contained), to_close (opened
+    to closed). Times without a zone are taken as this computer's local time."""
+    times = case.get("times") or {}
+    phases = case.get("phase_times") or {}
+    pairs = {"dwell": (times.get("first_activity"), times.get("detected")),
+             "to_triage": (case.get("opened"), phases.get("triage")),
+             "to_contain": (times.get("detected"), times.get("contained")),
+             "to_close": (case.get("opened"), case.get("closed"))}
+    out = {}
+    for name, (a, b) in pairs.items():
+        ta, tb = _parse(a), _parse(b)
+        if ta and tb and tb >= ta:
+            out[name] = (tb - ta).total_seconds()
+    return out
+
+
+# -- evidence ---------------------------------------------------------------------------------
+def _sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def record_evidence(data_dir: str, case_id: str, run_id: str, files: list[str]) -> dict:
+    """Hash every file an analysis is about to read and keep the list with the case
+    (``evidence/<run id>.json``). A file whose hash differs from an earlier analysis of the same
+    path is marked ``changed`` and logged, since folders are read in place and can change."""
+    earlier = {e["path"]: e for e in evidence(data_dir, case_id)}
+    items, changed = [], []
+    for path in files:
+        entry: dict = {"path": os.path.abspath(path)}
+        try:
+            st = os.stat(path)
+            entry.update(size=st.st_size, mtime=datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds"),
+                         sha256=_sha256(path))
+        except OSError as exc:
+            entry["error"] = exc.strerror or "unreadable"
+        before = earlier.get(entry["path"])
+        if before and before.get("sha256") and entry.get("sha256") and before["sha256"] != entry["sha256"]:
+            entry["changed"] = True
+            entry["previous_sha256"] = before["sha256"]
+            changed.append(entry["path"])
+        items.append(entry)
+    manifest = {"run": run_id, "hashed": now(), "files": items}
+    folder = os.path.join(case_dir(data_dir, case_id), EVIDENCE)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    _write(os.path.join(folder, f"{os.path.basename(run_id)}.json"), manifest)
+    log(data_dir, case_id, f"Hashed {len(items)} evidence file{'s' if len(items) != 1 else ''} (SHA-256)")
+    if changed:
+        log(data_dir, case_id, f"{len(changed)} evidence file{'s' if len(changed) != 1 else ''} changed since an "
+            "earlier analysis: " + ", ".join(os.path.basename(p) for p in changed[:5]) + (" …" if len(changed) > 5 else ""))
+    return manifest
+
+
+def manifests(data_dir: str, case_id: str) -> list[dict]:
+    """Every analysis's evidence manifest, oldest first."""
+    try:
+        folder = os.path.join(case_dir(data_dir, case_id), EVIDENCE)
+        names = sorted(os.listdir(folder))
+    except (OSError, CaseError):
+        return []
+    out = []
+    for n in names:
+        if not n.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(folder, n), encoding="utf-8") as fh:
+                m = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(m, dict) and isinstance(m.get("files"), list):
+            out.append(m)
+    return sorted(out, key=lambda m: m.get("hashed") or "")
+
+
+def evidence(data_dir: str, case_id: str) -> list[dict]:
+    """The latest hash of every evidence file the case's analyses read, one entry per path."""
+    latest: dict[str, dict] = {}
+    for m in manifests(data_dir, case_id):
+        for f in m["files"]:
+            if isinstance(f, dict) and f.get("path"):
+                latest[f["path"]] = {**f, "run": m.get("run")}
+    return list(latest.values())
 
 
 def close(data_dir: str, case_id: str, outcome: str, summary: str):
@@ -291,7 +464,9 @@ def close(data_dir: str, case_id: str, outcome: str, summary: str):
     def change(c):
         if c.get("status") == "processing":
             raise CaseError("Wait for the analysis to finish before closing the case.")
-        c.update(phase="closed", status="closed", closed=now(), outcome=outcome, summary=summary)
+        c.update(status="closed", closed=now(), outcome=outcome, summary=summary)
+        _enter(c, "closed")
+        c["phase_times"]["closed"] = c["closed"]       # the latest close counts after a reopen
     update(data_dir, case_id, change)
     log(data_dir, case_id, f"Closed: {OUTCOMES[outcome]}" + (f". {summary}" if summary else ""))
 
@@ -301,5 +476,109 @@ def reopen(data_dir: str, case_id: str):
         if c.get("status") != "closed":
             raise CaseError("This case is not closed.")
         c.update(phase="remediation" if c.get("analyses") else "intake", status="open", closed=None)
+        c.setdefault("phase_times", {}).pop("closed", None)
     update(data_dir, case_id, change)
     log(data_dir, case_id, "Reopened")
+
+
+# -- tasks ------------------------------------------------------------------------------------
+# Remediation tasks: case["tasks"], each {id, text, owner, due, status, created, done_at, by}.
+TASK_STATUSES = {"open": "Open", "done": "Done", "dropped": "Dropped"}
+TASK_MAX = 300
+
+
+def tasks(case: dict) -> list[dict]:
+    """The case's tasks, in the order they were added."""
+    return [t for t in case.get("tasks") or [] if isinstance(t, dict) and t.get("id")]
+
+
+def open_tasks(case: dict) -> list[dict]:
+    return [t for t in tasks(case) if t.get("status", "open") == "open"]
+
+
+def task_overdue(task: dict, today: str = "") -> bool:
+    """An open task whose due date has passed (``today`` as YYYY-MM-DD, default this computer's date)."""
+    today = today or datetime.now().date().isoformat()
+    return task.get("status", "open") == "open" and bool(task.get("due")) and task["due"] < today
+
+
+def _due(due) -> str:
+    due = _line(due, 10)
+    if due:
+        try:
+            datetime.strptime(due, "%Y-%m-%d")
+        except ValueError:
+            raise CaseError("Due date: use a date such as 2026-11-30.") from None
+    return due
+
+
+def _task_change(data_dir: str, case_id: str, task_id: str, edit) -> dict:
+    """Apply ``edit(task)`` to one task of an open case; returns a copy of the task as it was."""
+    found: list[dict] = []
+
+    def change(c):
+        if c.get("status") == "closed":
+            raise CaseError("This case is closed.")
+        task = next((t for t in tasks(c) if t["id"] == task_id), None)
+        if task is None:
+            raise CaseError("No such task.")
+        found.append(dict(task))
+        edit(task)
+    update(data_dir, case_id, change)
+    return found[0]
+
+
+def add_task(data_dir: str, case_id: str, text: str, owner: str = "", due: str = "", by: str = "") -> dict:
+    """Add an open remediation task (an action, who does it, by when); ids are T1, T2, ..."""
+    text, owner, due = _line(text, TASK_MAX), _line(owner, SHORT_MAX), _due(due)
+    if not text:
+        raise CaseError("Say what needs doing.")
+    made: list[dict] = []
+
+    def change(c):
+        if c.get("status") == "closed":
+            raise CaseError("This case is closed.")
+        have = c.setdefault("tasks", [])
+        n = max((int(m.group(1)) for t in have if (m := re.fullmatch(r"T(\d+)", str(t.get("id"))))), default=0)
+        task = {"id": f"T{n + 1}", "text": text, "owner": owner, "due": due, "status": "open",
+                "created": now(), "done_at": None, "by": _line(by, SHORT_MAX)}
+        have.append(task)
+        made.append(task)
+    update(data_dir, case_id, change)
+    task = made[0]
+    extra = "".join(f", {k} {v}" for k, v in (("owner", owner), ("due", due)) if v)
+    log(data_dir, case_id, f"Task {task['id']} added: {text}{extra}", by=by)
+    return task
+
+
+def set_task_status(data_dir: str, case_id: str, task_id: str, status: str, by: str = ""):
+    """Mark a task open, done or dropped."""
+    if status not in TASK_STATUSES:
+        raise CaseError("Not a task status.")
+
+    def edit(t):
+        t["status"] = status
+        t["done_at"] = now() if status == "done" else None
+    before = _task_change(data_dir, case_id, task_id, edit)
+    if before.get("status", "open") != status:
+        verb = {"open": "reopened", "done": "done", "dropped": "dropped"}[status]
+        log(data_dir, case_id, f"Task {task_id} {verb}: {before.get('text', '')}", by=by)
+
+
+def edit_task(data_dir: str, case_id: str, task_id: str, text: str | None = None, owner: str | None = None,
+              due: str | None = None, by: str = ""):
+    """Change a task's action, owner or due date (None leaves a field as it is)."""
+    new: dict[str, str] = {}
+    if text is not None:
+        new["text"] = _line(text, TASK_MAX)
+        if not new["text"]:
+            raise CaseError("Say what needs doing.")
+    if owner is not None:
+        new["owner"] = _line(owner, SHORT_MAX)
+    if due is not None:
+        new["due"] = _due(due)
+    before = _task_change(data_dir, case_id, task_id, lambda t: t.update(new))
+    changed = [k for k, v in new.items() if (before.get(k) or "") != v]
+    if changed:
+        log(data_dir, case_id, f"Task {task_id} edited ({', '.join(changed)}): {new.get('text', before.get('text', ''))}",
+            by=by)

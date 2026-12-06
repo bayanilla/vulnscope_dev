@@ -607,6 +607,12 @@
           },
           "network": {
             "type": "string"
+          },
+          "techniques": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -960,6 +966,12 @@
           },
           "network": {
             "type": "string"
+          },
+          "techniques": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -1871,6 +1883,31 @@
         "hosts",
         "note"
       ]
+    },
+    "attack": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "hosts",
+          "count"
+        ]
+      }
     }
   },
   "required": [

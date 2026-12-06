@@ -273,6 +273,9 @@ the Security Assistant on the built-in offline provider (or a model on your own 
 - Branding has no password; anyone who can open the upload page can change it (its form needs the
   page's CSRF token like every other post). Logos are checked by content (PNG, JPEG, GIF, WebP; SVG refused) and embedded as `data:` images,
   so they cannot run code.
+- Analyst names (Team page) are an honor system, not authentication: the `vs_analyst` cookie
+  (HttpOnly, SameSite=Strict) only says who a browser claims to be, for assignment, My cases and
+  "who did it" on the timeline. Anyone who can open the upload page can pick any name.
 - Run folders and reports are created readable by your account only.
 - A `.gz` input may expand to at most 200 times its size (minimum 256 MB). Set
   `VULNSCOPE_MAX_GZ_BYTES` for unusually compressible logs.
@@ -288,6 +291,12 @@ Each run lives in its own folder (`vulnflow_runs/<id>/` on the upload page) with
 reports, kept until you delete it. Temporary Parquet, DuckDB and Zeek files are deleted when the run
 ends. Standalone HTML embeds the branding, theme and IOC overviews it was made with, so pages made
 before a branding change keep their branding.
+
+In a case, every file an analysis reads is hashed (SHA-256, size, modified time) before it is read,
+into `cases/<id>/evidence/<run id>.json`: uploads, folders, each site of a sites folder, and the
+files of a reopened report folder (hashed when filed, after they are read). Folders are read in
+place, so a file whose hash differs from an earlier analysis is flagged as changed on the case's
+Evidence card and timeline. `GET /cases/<id>/evidence.json` downloads every manifest.
 
 Tradeoff: there is no database of past runs, no multi-user store and no crash recovery. A run that
 stops partway is started again. Shared deployment needs a separate security design.

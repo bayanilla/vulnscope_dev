@@ -2034,6 +2034,7 @@ function renderPanel(id) {
       (F.probed_ranges_total > (F.probed_ranges || []).length ? ` and ${F.probed_ranges_total - F.probed_ranges.length} more range${F.probed_ranges_total - F.probed_ranges.length === 1 ? '' : 's'}` : '') + `.</p>` : '') +
     (state.history.length ? `<p style="margin:10px 0 0"><button id="btn-back">← Back to ${esc(shown(state.history[state.history.length - 1]))}</button></p>` : '') +
     (document.getElementById('investigate-view') ? `<p style="margin:10px 0 0"><button type="button" id="btn-investigate-host" title="Follow this host's links as an investigation graph (N)">Investigate from here</button></p>` : '') +
+    (window.VSPin ? VSPin.host(id) : '') +   // pin to case (casepin.js, only when served for an open case)
     (COMBINED ? sharedSection(id, d) : '') +
     cloudSection(id) +
     `<p class="direction-note">Recorded direction: source/originator → destination/responder. Ports are source → destination; ? means the log did not provide a port. Logged application labels appear only when supplied.</p>` +

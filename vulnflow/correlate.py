@@ -14,7 +14,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from . import scanners, sqlfile
+from . import attack, scanners, sqlfile
 from .normalize import Dataset
 from .schema import SEVERITY_NAMES, Finding, Flow
 from .store import naive, utc
@@ -528,7 +528,7 @@ class Correlator:
         elif ind:
             why.append("Traffic gives leads worth investigating; nothing in the logs confirms exploitation.")
         exp_public = {k: v for k, v in exp.items() if not k.startswith("_")}
-        return {
+        r = {
             "host": fd.host_ip, "hostname": fd.hostname, "os": fd.os,
             "plugin_id": fd.plugin_id, "plugin_name": fd.plugin_name,
             "severity": fd.severity, "severity_name": fd.severity_name,
@@ -540,6 +540,9 @@ class Correlator:
             "likelihood": "High" if likelihood >= 0.75 else "Medium" if likelihood >= 0.45 else "Low",
             "score": score, "priority": _priority(score, ind), "indicators": ind, "rationale": why,
         }
+        # ATT&CK tags (metadata only): uploads to an address that reached the service are T1041
+        r["techniques"] = attack.finding_techniques(r, [ip for ip, _ in self._contact.get(exp["_kid"], [])])
+        return r
 
     # -- whole run --------------------------------------------------------
     def run(self) -> dict:
@@ -567,7 +570,7 @@ class Correlator:
             h = hosts.setdefault(r["host"], {
                 "host": r["host"], "hostname": r["hostname"], "os": r["os"], "findings": 0,
                 "by_severity": Counter(), "max_score": 0, "priority": "P4",
-                "internet_exposed": False, "indicators": 0, "blast": self.blast(r["host"]),
+                "internet_exposed": False, "indicators": 0, "techniques": [], "blast": self.blast(r["host"]),
                 "telemetry_seen": r["exposure"]["telemetry_seen"],
                 "inbound_flows": self.in_count.get(r["host"], 0),
                 "outbound_flows": self.out_count.get(r["host"], 0),
@@ -578,6 +581,7 @@ class Correlator:
             h["priority"] = min(h["priority"], r["priority"])
             h["internet_exposed"] |= r["exposure"]["external_sources"] > 0 and r["exposure"]["scope"] == "port"
             h["indicators"] += len(r["indicators"])
+            h["techniques"] = attack.ordered(h["techniques"] + r["techniques"])
         host_list = sorted(hosts.values(), key=lambda h: (h["priority"], -h["max_score"], h["host"]))
         if not vulnerability_data_available:
             # Keep observed internal hosts navigable without assigning a vulnerability score.
@@ -588,7 +592,7 @@ class Correlator:
             for ip in telemetry_hosts:
                 hosts[ip] = {"host": ip, "hostname": "", "os": "", "findings": 0,
                              "by_severity": {}, "max_score": None, "priority": None,
-                             "internet_exposed": None, "indicators": 0, "blast": self.blast(ip),
+                             "internet_exposed": None, "indicators": 0, "techniques": [], "blast": self.blast(ip),
                              "telemetry_seen": True, "inbound_flows": self.in_count.get(ip, 0),
                              "outbound_flows": self.out_count.get(ip, 0)}
             host_list = list(hosts.values())

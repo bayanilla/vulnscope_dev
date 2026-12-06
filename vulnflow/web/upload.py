@@ -12,7 +12,7 @@ import shutil
 import sys
 import traceback
 
-from .. import cases, multipart, resources, runname, saved, sites
+from .. import cases, multipart, observables, resources, runname, saved, sites, team
 from ..branding import icon_data_uri, product_name
 from ..errors import UserError
 from ..parsers import FORMATS
@@ -104,7 +104,7 @@ placeholder="e.g. Plant 3 beaconing to unknown host" autocomplete="off">
 <label for="case_ticket">Ticket or reference</label>
 <input id="case_ticket" type="text" name="case_ticket" value="{case_ticket}" maxlength="60" placeholder="e.g. INC-4821" autocomplete="off">
 <label for="case_owner">Owner</label>
-<input id="case_owner" type="text" name="case_owner" value="{case_owner}" maxlength="60" placeholder="Who is working on it" autocomplete="off">
+<input id="case_owner" type="text" name="case_owner" value="{case_owner}" maxlength="60" placeholder="Who is working on it" autocomplete="off">{assignee}
 <label for="report_description">What happened and what is in scope</label>
 <textarea id="report_description" name="report_description" maxlength="2000" rows="3" placeholder="Who reported it, time window, hosts or subnets in scope&hellip;">{report_description}</textarea>
 </details></section>"""
@@ -156,7 +156,7 @@ def page(req, error: str = "", upload_open: bool = False, case: dict | None = No
         sev = last.get("severity") or "Medium"
         details = CASE_DETAILS.format(
             report_name=esc("name"), report_network=esc("network"), report_description=esc("description"),
-            case_ticket=esc("ticket"), case_owner=esc("owner"),
+            case_ticket=esc("ticket"), case_owner=esc("owner"), assignee=_assignee_field(app.data_dir),
             details_open=" open" if any(last.get(k) for k in ("network", "description", "ticket", "owner")) else "",
             severities="".join(f'<option{" selected" if s == sev else ""}>{s}</option>' for s in cases.SEVERITIES))
         case_field = '<input type="hidden" name="case" value="new">'
@@ -198,6 +198,15 @@ def page(req, error: str = "", upload_open: bool = False, case: dict | None = No
         busy_js=asset("busy.js"), picker_js=asset("folder_picker.js"), upload_js=asset("upload.js")))
 
 
+def _assignee_field(data_dir: str) -> str:
+    """The optional Assigned to select of a new investigation (only once there is a team)."""
+    names = team.analysts(data_dir)
+    if not names:
+        return ""
+    options = '<option value="">Unassigned</option>' + "".join(f"<option>{html.escape(n)}</option>" for n in names)
+    return f'\n<label for="case_assignee">Assigned to</label>\n<select id="case_assignee" name="case_assignee">{options}</select>'
+
+
 def analyze_page(req):
     """GET /analyze: the analysis form without a case."""
     page(req)
@@ -231,7 +240,14 @@ def _case_start(req, case: dict | None, fields: dict, source: dict, what: str) -
     if case is None:
         return None
     data_dir = req.app.data_dir
-    case_id = case.get("id") or cases.create(data_dir, cases.clean(fields))["id"]
+    if not case.get("id"):
+        from .cases_page import analyst
+        assignee = team.known(data_dir, str(fields.get("case_assignee") or ""))
+        case_id = cases.create(data_dir, {**cases.clean(fields), "assignee": assignee})["id"]
+        if assignee:
+            cases.log(data_dir, case_id, f"Assigned to {assignee}", by=analyst(req))
+    else:
+        case_id = case["id"]
     cases.start_analysis(data_dir, case_id, source, what)
     return case_id
 
@@ -270,6 +286,10 @@ def _analyze(req, run_id: str, files: list[str], nets: str, report: dict, skip_c
     data_dir = req.app.data_dir
     cfg = _config(req, nets, skip_copies)
     cfg.ioc_lists = list(iocs or [])            # the IOC list chosen under Options, whatever its name
+    watched = observables.snapshot(data_dir, root) if case_id else None
+    if watched:                                 # a case analysis also looks for the watchlist's indicators
+        files = [*files, watched]
+        cfg.ioc_lists.append(watched)
     if case_id:
         return _analyze_in_background(req, case_id, run_id, files, cfg, report)
     try:
@@ -302,7 +322,12 @@ def _analyze_in_background(req, case_id: str, run_id: str, files: list[str], cfg
         "state": "queued", "stage": "queued", "run": run_id, "queued": cases.now(),
         "files": len(files), "sources": jobs.sources(files, cfg.ioc_lists)}))
 
+    hashed: list[bool] = []
+
     def analyze(progress):
+        if not hashed:                     # chain of custody: hash once, before anything is read
+            cases.record_evidence(data_dir, case_id, run_id, files)
+            hashed.append(True)
         run(files, os.path.join(root, "out"), cfg, workdir=root, report=report, progress=progress)
 
     jobs.submit(case_id, lambda: jobs.run_for_case(data_dir, case_id, run_id, analyze,
@@ -469,7 +494,9 @@ def _analyze_sites(req, folder: str, form: dict, case: dict | None = None):
     try:
         runs, cid = sites.analyze(app.data_dir, folder, _config(req, form.get("internal_nets", ""),
                                                                 form.get("skip_copies") == "1"),
-                                  log=lambda m: print(m, file=sys.stderr))
+                                  log=lambda m: print(m, file=sys.stderr),
+                                  before=(lambda run_id, files: cases.record_evidence(app.data_dir, case_id, run_id, files))
+                                  if case_id else None)
     except UserError as exc:
         if case_id:
             cases.fail_analysis(app.data_dir, case_id, str(exc))
@@ -511,6 +538,8 @@ def _open_report(req, folder: str, case: dict | None = None, form: dict | None =
     if case is not None:
         case_id = _case_start(req, case, form or {}, {"kind": "report", "path": folder},
                               f"Saved report filed from {folder}")
+        cases.record_evidence(app.data_dir, case_id, run_id, sorted(
+            p for n in os.listdir(folder) if not n.startswith(".") and os.path.isfile(p := os.path.join(folder, n))))
         cases.finish_analysis(app.data_dir, case_id, [run_id])
         app.last_report = {}
         return req.redirect(f"/cases/{case_id}/")

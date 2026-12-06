@@ -13,6 +13,7 @@ from ..article_brief import generate_article_briefs
 from ..llm import Analyst, LLMConfig, LLMError, load_results, log_qa, write_brief
 from ..radar import RadarError, lookup as radar_lookup
 from ..report import md_body, save_article_briefs
+from . import explorer_pin
 from .mappings_page import card as mapping_card
 from .pages import asset, page
 
@@ -152,7 +153,8 @@ def explorer_page(req, run_id: str, run_dir: str, marker, target: str, headers):
     with open(target, "rb") as fh:
         page = fh.read()
     where = f"contacts/{contacts_token(req.app, run_id)}/" if contacts_file(run_dir, marker) else ""
-    page = page.replace(b"<head>", b"<head>" + CONTACTS_META.format(where).encode(), 1)
+    page = page.replace(b"<head>", b"<head>" + CONTACTS_META.format(where).encode()
+                        + explorer_pin.head(req, run_id, marker), 1)   # pin to case, for an open case's run
     req.send(200, page, "text/html; charset=utf-8", headers)
 
 

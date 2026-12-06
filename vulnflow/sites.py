@@ -131,12 +131,14 @@ def plan(folder: str, outdir: str) -> list[tuple[Site, list[str]]]:
             for s in sites]
 
 
-def analyze(data_dir: str, folder: str, cfg=None, log=print, workdir: str | None = None) -> tuple[list[str], str]:
+def analyze(data_dir: str, folder: str, cfg=None, log=print, workdir: str | None = None,
+            before=None) -> tuple[list[str], str]:
     """Analyze every site of ``folder``'s sites list into its own run in ``data_dir`` (the upload
     page's data folder), named and with its network set, then save a comparison of them there.
     Returns the run ids and the comparison id. When a site can't be analyzed (UserError), the runs
     made so far are removed and the error names the site. Temporary files go in each run's folder,
-    or in ``workdir``."""
+    or in ``workdir``. ``before(run_id, files)``, if given, is called before each site is read
+    (a case hashes its evidence there)."""
     from . import compare, pipeline
     from .web import compare_page
     todo = plan(folder, data_dir)
@@ -151,6 +153,8 @@ def analyze(data_dir: str, folder: str, cfg=None, log=print, workdir: str | None
             os.makedirs(os.path.join(root, "in"))
             with open(os.path.join(root, "in", "SOURCE.txt"), "w", encoding="utf-8") as fh:
                 fh.write(f"Read in place from {site.folder} (site of {folder})\n" + "\n".join(files) + "\n")
+            if before:
+                before(run_id, files)
             log(f"Analyzing {site.name}…")
             try:
                 pipeline.run(files, os.path.join(root, "out"), cfg, workdir=workdir or root,

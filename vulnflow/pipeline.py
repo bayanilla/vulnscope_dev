@@ -8,7 +8,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 
-from . import netmap, pcap, resources, runname, scanners
+from . import attack, netmap, pcap, resources, runname, scanners
 from .correlate import Config, correlate
 from .errors import UserError
 from .ioc_archive import is_archive, match_archive, read_archives
@@ -152,6 +152,7 @@ def _run(ds, archive_paths, outdir, cfg, article_previews, article_preview_cache
         res["cloud"] = cloudtrail.analyze(ds.cloud_events, cfg.internal_nets,
                                           {h["host"] for h in res["hosts"]}, ds.flow_store())
         # with CloudTrail only, explore.py draws identities and resources in place of hosts
+    res["attack"] = attack.summarize(res)          # ATT&CK techniques seen, CloudTrail's included
     res["report"] = report or runname.clean("", "")
     if networks:
         _apply_networks(res, ds, networks)

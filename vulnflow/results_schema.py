@@ -61,7 +61,7 @@ FINDING = obj({
     "exploit_available": BOOL, "exploit_frameworks": arr(STR), "synopsis": STR, "solution": STR,
     "source": STR, "exposure": EXPOSURE, "blast_factor": NUM, "exploit_factor": NUM, "likelihood": STR,
     "score": INT, "priority": STR, "indicators": arr(INDICATOR), "rationale": arr(STR),
-}, {"network": STR})
+}, {"network": STR, "techniques": arr(STR)})
 
 BLAST = obj({
     "reachable_count": INT, "direct_count": INT,
@@ -74,7 +74,7 @@ HOST = obj({
     "host": STR, "hostname": STR, "os": STR, "findings": INT, "by_severity": counts(),
     "max_score": opt(INT), "priority": opt(STR), "internet_exposed": opt(BOOL), "indicators": INT,
     "blast": BLAST, "telemetry_seen": BOOL, "inbound_flows": INT, "outbound_flows": INT,
-}, {"network": STR})
+}, {"network": STR, "techniques": arr(STR)})
 
 SCANNER = obj({"ip": STR, "sessions": INT, "hosts": INT, "ports": INT, "targets": INT, "failed_pct": INT,
                "kind": STR, "evidence": arr(STR), "internal": BOOL, "expected": BOOL, "name": STR})
@@ -141,6 +141,8 @@ SCHEMA = {
                              "with_findings": INT, "p1": INT})),
         "article_briefs": {"type": "object"},
         "cloud": CLOUD,
+        # MITRE ATT&CK technique ID -> name, hosts and count (vulnflow/attack.py)
+        "attack": {"type": "object", "additionalProperties": obj({"name": STR, "hosts": arr(STR), "count": INT})},
     }),
 }
 
