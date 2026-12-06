@@ -542,7 +542,15 @@ def unpin(req, case_id: str):
 
 def close(req, case_id: str):
     """POST /cases/<id>/close: outcome and summary; the case goes to Report & close."""
-    _act(req, case_id, lambda f: cases.close(req.app.data_dir, case_id, f.get("outcome", ""), f.get("summary", "")))
+    def do(f):
+        cases.close(req.app.data_dir, case_id, f.get("outcome", ""), f.get("summary", ""))
+        from ..case_report import save_final
+        try:
+            save_final(req.app.data_dir, case_id)     # the final incident report, kept with the case
+        except OSError:
+            import traceback
+            traceback.print_exc()                     # the case is closed; the report is still served live
+    _act(req, case_id, do)
 
 
 def reopen(req, case_id: str):

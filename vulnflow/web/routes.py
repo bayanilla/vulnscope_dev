@@ -11,6 +11,7 @@ from . import branding_page, cases_page, compare_page, folders, mappings_page, r
 from . import pins_page  # noqa: F401  (registers the Leads and Incident timeline cards)
 from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, tasks_card, upload
 from . import branding_page, case_record_cards, cases_page, compare_page, folders, mappings_page, runs, settings, upload
+from . import branding_page, case_report_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
 
 
 def _table(rows):
@@ -25,6 +26,8 @@ GET = _table([
     (rf"/cases/({CASE_ID})/add/?", cases_page.add_data),
     (rf"/cases/({CASE_ID})/status", cases_page.status),
     (rf"/cases/({CASE_ID})/evidence\.json", case_record_cards.evidence_json),
+    (rf"/cases/({CASE_ID})/(report\.html|report\.md|iocs\.csv|iocs\.stix\.json|evidence-manifest\.csv)",
+     case_report_page.output),
     (r"/settings", settings.view),
     (r"/branding", branding_page.view),
     (r"/mappings/?", mappings_page.view),
