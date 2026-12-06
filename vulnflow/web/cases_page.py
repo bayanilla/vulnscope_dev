@@ -530,13 +530,13 @@ def pin(req, case_id: str):
     """POST /cases/<id>/pin: keep a host on the case as a lead."""
     _act(req, case_id, lambda f: cases.pin(req.app.data_dir, case_id, f.get("value") or f.get("host", ""),
                                            f.get("why", ""), f.get("kind") or "host", f.get("when", ""),
-                                           f.get("source", "")))
+                                           f.get("source", ""), by=analyst(req)))
 
 
 def unpin(req, case_id: str):
     """POST /cases/<id>/unpin."""
     _act(req, case_id, lambda f: cases.unpin(req.app.data_dir, case_id, f.get("value") or f.get("host", ""),
-                                             f.get("kind") or "host"))
+                                             f.get("kind") or "host", by=analyst(req)))
 
 
 def close(req, case_id: str):

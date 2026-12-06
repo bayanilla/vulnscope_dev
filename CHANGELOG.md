@@ -6,6 +6,10 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **Leads and incident timeline.** A case's **Leads** card lists what is pinned besides hosts (outside
+  addresses, domains, URLs, file hashes, CVEs, cloud identities, alerts, events) with its reason, the analysis
+  it came from and who pinned it, and a form to pin one by hand, with an optional time. The **Incident
+  timeline** card puts pins that have a time and the case's key times in order, oldest first.
 - **AWS CloudTrail.** CloudTrail files (S3 delivery `.json.gz`, JSON, JSON lines, the console CSV)
   are read into their own table. Built-in rules flag risky calls (failed or no-MFA sign-ins, root use,
   new keys and users, admin policies, opened firewall rules, logging turned off, secrets read from

@@ -8,6 +8,7 @@ import re
 from ..cases import CASE_ID
 from ..runname import RUN_ID
 from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
+from . import pins_page  # noqa: F401  (registers the Leads and Incident timeline cards)
 
 
 def _table(rows):

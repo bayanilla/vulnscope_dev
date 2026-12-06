@@ -17,7 +17,7 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `GET /cases/<id>/status` | JSON: whether the case's analysis is still running (`running`), its `phase`, `status` and `job` (stage, evidence grouped by format with files, bytes, files read and records kept); while running, `html` is the progress shown on the case page. |
 | `POST /cases/<id>/notes` | Adds a note to the case's timeline (form: `note`). |
 | `POST /cases/<id>/phase` | Moves the case on (form: `phase`, `triage` or `remediation`). |
-| `POST /cases/<id>/pin` | Keeps a host on the case as a lead (form: `host`, optional `why`). `POST /cases/<id>/unpin` takes it off (form: `host`). |
+| `POST /cases/<id>/pin` | Keeps a lead on the case (form: `value`, or `host` for a host; optional `kind`, one of `host` (default), `ip`, `domain`, `url`, `hash`, `cve`, `identity`, `alert`, `event`; `when`, an ISO date and time that puts it on the incident timeline; `why`; `source`, the run id it came from). `POST /cases/<id>/unpin` takes it off (form: `kind` and `value`, or `host`). |
 | `POST /cases/<id>/close` | Closes the case (form: `outcome`, one of `remediated`, `accepted`, `benign`, `inconclusive`; optional `summary`). Refused while an analysis runs. |
 | `POST /cases/<id>/reopen` | Reopens a closed case, in Remediation (or Intake if it has no analysis). |
 | `GET /analyze` | The analysis form without a case (the old upload page). |
