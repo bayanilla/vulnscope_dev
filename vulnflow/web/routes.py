@@ -7,16 +7,9 @@ import re
 
 from ..cases import CASE_ID
 from ..runname import RUN_ID
-from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
-from . import pins_page  # noqa: F401  (registers the Leads and Incident timeline cards)
-from . import branding_page, cases_page, compare_page, folders, mappings_page, runs, settings, tasks_card, upload
-from . import branding_page, case_record_cards, cases_page, compare_page, folders, mappings_page, runs, settings, upload
-from . import branding_page, case_report_page, cases_page, compare_page, folders, mappings_page, runs, settings, upload
-from . import attack_card  # noqa: F401  (registers the ATT&CK card on case pages)
-from . import branding_page, cases_page, compare_page, explorer_pin, folders, mappings_page, runs, settings, upload
-from . import branding_page, cases_page, compare_page, folders, mappings_page, queue, runs, settings, upload
-from . import branding_page, cases_page, compare_page, folders, mappings_page, metrics_page, runs, settings, upload
-from . import branding_page, cases_page, compare_page, folders, mappings_page, observables_page, runs, settings, upload
+from . import (attack_card, branding_page, case_record_cards, case_report_page, cases_page, compare_page,  # noqa: F401
+               explorer_pin, folders, mappings_page, metrics_page, observables_page, pins_page, queue, runs,
+               settings, tasks_card, upload)
 
 
 def _table(rows):
