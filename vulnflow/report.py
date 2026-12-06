@@ -11,7 +11,7 @@ import tempfile
 
 from . import attack
 from .correlate import PRIORITY_LABELS
-from .branding import brand_html, icon_data_uri, product_name
+from .branding import brand_html, icon_data_uri, product_name, tagline_html
 from .theme_backgrounds import texture_data
 
 
@@ -549,7 +549,7 @@ vfSetTheme(savedTheme);
 
 def theme_control() -> str:
     options = "".join(f'<option value="{value}">{label}</option>' for value, label in THEMES)
-    return (f'<div class="theme-bar"><span class="theme-brand">{brand_html()}</span>'
+    return (f'<div class="theme-bar"><span class="theme-brand">{brand_html()}{tagline_html()}</span>'
             f'<label for="theme-choice">Theme</label><select id="theme-choice" aria-label="Theme">{options}</select></div>'
             '<script>(function(){const s=document.getElementById("theme-choice");'
             'const root=document.documentElement;'
@@ -574,7 +574,7 @@ h1{font-size:1.65rem;margin-top:.8rem}h2{margin-top:2rem;border-bottom:1px solid
 h3{margin-top:1.8rem;color:var(--accent)}h4{margin-bottom:.3rem}
 a{color:var(--accent)}a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .theme-bar{display:flex;align-items:center;gap:.65rem;padding:.55rem .8rem;margin:-24px -22px 24px;background:var(--bar);border-bottom:1px solid var(--line);color:var(--fg)}
-.theme-brand{display:inline-flex;align-items:center;gap:.45rem;font-weight:800;letter-spacing:.02em;margin-right:auto;min-width:0}.brand-logo{height:36px;width:auto;max-width:180px;object-fit:contain;flex:none}.brand-logo.logo-small{height:24px;max-width:96px}.theme-bar label{font-size:.82rem;margin:0}.theme-bar select{max-width:180px;padding:.25rem .4rem;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--fg);font:inherit}
+.theme-brand{display:inline-flex;align-items:center;gap:.45rem;font-weight:800;letter-spacing:.02em;margin-right:auto;min-width:0}.brand-logo{height:36px;width:auto;max-width:180px;object-fit:contain;flex:none}.brand-logo.logo-small{height:24px;max-width:96px}.brand-sep{color:var(--muted);font-weight:300}.brand-tagline{color:var(--muted);font-weight:500;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.theme-bar label{font-size:.82rem;margin:0}.theme-bar select{max-width:180px;padding:.25rem .4rem;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--fg);font:inherit}
 form,.msg{background:var(--panel)}button{background:var(--accent);color:var(--accent-text);border:1px solid var(--accent);border-radius:var(--radius);cursor:pointer}button:hover{filter:brightness(1.08)}
 input,textarea,select{accent-color:var(--accent)}input[type=text],input[type=password],textarea,select{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:var(--radius)}
 table{border-collapse:collapse;width:100%;margin:.6rem 0;font-size:.9rem;display:block;overflow-x:auto}
@@ -617,7 +617,7 @@ blockquote{margin:.8rem 0;padding:.4rem .9rem;border-left:3px solid var(--accent
 [data-theme="high-contrast"][data-calm] th{color:var(--fg)}
 [data-theme="high-contrast"][data-calm] button.secondary,[data-theme="high-contrast"][data-calm] .ftools button{background:#000}
 [data-theme="matrix"] body{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
-@media(max-width:600px){body{padding:16px}.theme-bar{margin:-16px -16px 20px}.theme-brand{font-size:.9rem}.theme-bar select{max-width:145px}}
+@media(max-width:600px){body{padding:16px}.theme-bar{margin:-16px -16px 20px}.theme-brand{font-size:.9rem}.brand-sep,.brand-tagline{display:none}.theme-bar select{max-width:145px}}
 @media print{html{background:#fff;color-scheme:light}body{box-shadow:none;max-width:none;padding:0;background:#fff;color:#000}.theme-bar{display:none}a{color:#000}}
 """
 CSS = CSS.replace("__DARK_TEXTURE__", texture_data("signal"))

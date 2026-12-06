@@ -30,6 +30,7 @@ from .errors import UserError
 BASE_NAME = "VulnScope"
 DEFAULT_PREFIX = ""
 EXPLORER_NAME = "VulnScope Explorer"
+TAGLINE = "Cyber Terrain Prioritization"
 MAX_PREFIX = 40
 MAX_LOGO_BYTES = 512 * 1024
 MAX_LOGO_SIDE = 2048
@@ -243,6 +244,12 @@ def logo_img(css_class: str = "brand-logo") -> str:
     return f'<img class="{cls}" src="{uri}" alt="" aria-hidden="true">'
 
 
+def tagline_html() -> str:
+    """" | Cyber Terrain Prioritization" after the name in a page's top bar."""
+    return (f'<span class="brand-sep" aria-hidden="true">|</span>'
+            f'<span class="brand-tagline">{html.escape(TAGLINE)}</span>')
+
+
 def brand_html(css_class: str = "brand-logo") -> str:
-    """Logo (if any) followed by the escaped product name, for a page's top-left brand."""
+    """Logo followed by the escaped product name, for a page's top-left brand."""
     return logo_img(css_class) + html.escape(product_name())
