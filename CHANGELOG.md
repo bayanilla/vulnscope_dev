@@ -6,6 +6,12 @@ again to get a release's changes. Moving from PRO, MAX or ULTRA: see [UPGRADE.md
 
 ## Unreleased
 
+- **Key times and evidence on the case page.** A Key times card under the phases shows first
+  malicious activity, detected, contained and eradicated, with dwell time and time to contain; edit
+  them in place, or take the earliest pinned event as first activity. An Evidence card lists every
+  file the case's analyses read with its size and SHA-256, warns about files changed since an
+  earlier analysis or unreadable, and downloads the manifests as JSON. Sites folders and reopened
+  report folders are now hashed too.
 - **AWS CloudTrail.** CloudTrail files (S3 delivery `.json.gz`, JSON, JSON lines, the console CSV)
   are read into their own table. Built-in rules flag risky calls (failed or no-MFA sign-ins, root use,
   new keys and users, admin policies, opened firewall rules, logging turned off, secrets read from

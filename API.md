@@ -20,6 +20,8 @@ CSRF token: a `csrf` form field, a `csrf` JSON field, or an `X-CSRF-Token` heade
 | `POST /cases/<id>/pin` | Keeps a host on the case as a lead (form: `host`, optional `why`). `POST /cases/<id>/unpin` takes it off (form: `host`). |
 | `POST /cases/<id>/close` | Closes the case (form: `outcome`, one of `remediated`, `accepted`, `benign`, `inconclusive`; optional `summary`). Refused while an analysis runs. |
 | `POST /cases/<id>/reopen` | Reopens a closed case, in Remediation (or Intake if it has no analysis). |
+| `POST /cases/<id>/times` | Sets or clears key incident times (form: `first_activity`, `detected`, `contained`, `eradicated`, each `YYYY-MM-DDTHH:MM` or empty; fields left out are kept). Refused on a closed case. |
+| `GET /cases/<id>/evidence.json` | Download: every analysis's evidence manifest (`case`, `exported`, `manifests`: each with `run`, `hashed` and `files` with `path`, `size`, `mtime`, `sha256`, and `changed`/`previous_sha256` or `error`). |
 | `GET /analyze` | The analysis form without a case (the old upload page). |
 | `POST /analyze-folder` | Analyzes a folder in place (multipart: `path`, optional `internal_nets`, `ioc_archive` IOC CSV, `skip_copies=1`, the `report_*` fields and `case`: `new` with the `case_*` fields to create an investigation, or a case id to add data to it; the case's page opens afterwards). A completed report's output folder (with `results.json`) is reopened instead, without reanalyzing; a folder with a `sites.csv` is analyzed one report per site and then compared. |
 | `POST /folder-kind` | Whether `path` is a completed report's output folder (JSON `{"report": true}`); the page then labels its button Open report. |

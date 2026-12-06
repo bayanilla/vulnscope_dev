@@ -289,6 +289,12 @@ reports, kept until you delete it. Temporary Parquet, DuckDB and Zeek files are 
 ends. Standalone HTML embeds the branding, theme and IOC overviews it was made with, so pages made
 before a branding change keep their branding.
 
+In a case, every file an analysis reads is hashed (SHA-256, size, modified time) before it is read,
+into `cases/<id>/evidence/<run id>.json`: uploads, folders, each site of a sites folder, and the
+files of a reopened report folder (hashed when filed, after they are read). Folders are read in
+place, so a file whose hash differs from an earlier analysis is flagged as changed on the case's
+Evidence card and timeline. `GET /cases/<id>/evidence.json` downloads every manifest.
+
 Tradeoff: there is no database of past runs, no multi-user store and no crash recovery. A run that
 stops partway is started again. Shared deployment needs a separate security design.
 
